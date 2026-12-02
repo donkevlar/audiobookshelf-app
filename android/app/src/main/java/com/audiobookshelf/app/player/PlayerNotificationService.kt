@@ -1039,6 +1039,16 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     chapterMetadataRunnable = null
   }
 
+  // The media-session connector also writes playback state on player events, using the
+  // player's total/window position, and its listener runs after PlayerListener (the
+  // connector's setPlayer happens after addListener). It can therefore overwrite the
+  // chapter-relative state right after our refresh, which Android Auto clamps to the
+  // chapter end. Re-applying shortly after the event settles keeps the final state
+  // chapter-correct, notably on pause when the 1-second updater is stopped.
+  fun scheduleChapterPlaybackStateRefresh(delayMs: Long = 300L) {
+    chapterMetadataHandler.postDelayed({ refreshChapterMetadataIfChanged() }, delayMs)
+  }
+
   fun getEndTimeOfChapterOrTrack(): Long? {
     return getCurrentBookChapter()?.endMs ?: currentPlaybackSession?.getCurrentTrackEndTime()
   }

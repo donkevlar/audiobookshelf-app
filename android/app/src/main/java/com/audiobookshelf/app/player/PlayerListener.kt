@@ -43,6 +43,10 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
     // already running: it replaces the pending tick instead of duplicating it.
     if (playerNotificationService.currentPlayer.playWhenReady) {
       playerNotificationService.startChapterMetadataUpdater()
+    } else {
+      // Seeking while paused: no updater is running, so re-apply the chapter state after
+      // the connector's own state update for this seek has settled.
+      playerNotificationService.scheduleChapterPlaybackStateRefresh()
     }
   }
 
@@ -108,6 +112,10 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
       playerNotificationService.stopChapterMetadataUpdater()
       playerNotificationService.refreshChapterMetadataIfChanged()
     }
+    // The connector writes its own playback state after this listener runs, so re-apply
+    // the chapter state once that update has settled (on pause there is no updater tick
+    // left to correct it).
+    playerNotificationService.scheduleChapterPlaybackStateRefresh()
 
     // Start/stop progress sync interval
     if (isPlaying) {
