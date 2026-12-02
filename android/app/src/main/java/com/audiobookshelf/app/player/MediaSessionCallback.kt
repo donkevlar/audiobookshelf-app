@@ -76,6 +76,10 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
     playerNotificationService.skipToNext()
   }
 
+  override fun onSkipToQueueItem(id: Long) {
+    playerNotificationService.skipToQueueItem(id)
+  }
+
   override fun onFastForward() {
     playerNotificationService.jumpForward()
   }
@@ -280,6 +284,8 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
       CUSTOM_ACTION_JUMP_BACKWARD -> onRewind()
       CUSTOM_ACTION_SKIP_FORWARD -> onSkipToNext()
       CUSTOM_ACTION_SKIP_BACKWARD -> onSkipToPrevious()
+      CUSTOM_ACTION_SKIP_NEXT_CHAPTER -> playerNotificationService.skipToNextChapter()
+      CUSTOM_ACTION_SKIP_PREVIOUS_CHAPTER -> playerNotificationService.skipToPreviousChapter()
       CUSTOM_ACTION_CHANGE_SPEED -> onChangeSpeed()
     }
   }

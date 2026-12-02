@@ -127,6 +127,21 @@ class PlaybackSession(
   }
 
   @JsonIgnore
+  fun getChapterIndexForTime(time: Long): Int {
+    if (chapters.isEmpty()) return -1
+    val index = chapters.indexOfFirst { time >= it.startMs && it.endMs > time }
+    if (index >= 0) return index
+    return if (time < chapters.first().startMs) 0 else chapters.lastIndex
+  }
+
+  @JsonIgnore
+  fun getPreviousChapterForTime(time: Long): BookChapter? {
+    val chapterIndex = getChapterIndexForTime(time)
+    if (chapterIndex <= 0) return null
+    return chapters[chapterIndex - 1]
+  }
+
+  @JsonIgnore
   fun getNextTrackEndTime(): Long {
     val currentTrack = audioTracks[this.getNextTrackIndex()]
     return currentTrack.startOffsetMs + currentTrack.durationMs

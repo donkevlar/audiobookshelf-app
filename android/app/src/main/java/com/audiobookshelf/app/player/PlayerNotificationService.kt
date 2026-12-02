@@ -44,6 +44,7 @@ import com.google.android.exoplayer2.*
 import com.google.android.exoplayer2.audio.AudioAttributes
 import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector
 import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector.CustomActionProvider
+import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector.QueueNavigator
 import com.google.android.exoplayer2.ext.mediasession.TimelineQueueNavigator
 import com.google.android.exoplayer2.extractor.DefaultExtractorsFactory
 import com.google.android.exoplayer2.extractor.mp3.Mp3Extractor
@@ -99,6 +100,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   private lateinit var ctx: Context
   private lateinit var mediaSessionConnector: MediaSessionConnector
+  private lateinit var timelineQueueNavigator: TimelineQueueNavigator
+  private lateinit var chapterQueueNavigator: QueueNavigator
   private lateinit var playerNotificationManager: PlayerNotificationManager
   lateinit var mediaSession: MediaSessionCompat
   private var remoteVolumeProvider: VolumeProviderCompat? = null
@@ -310,7 +313,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     mediaSessionConnector.setMediaMetadataProvider { _ ->
       currentPlaybackSession?.getMediaMetadataCompat(ctx) ?: MediaMetadataCompat.Builder().build()
     }
-    val queueNavigator: TimelineQueueNavigator =
+    timelineQueueNavigator =
             object : TimelineQueueNavigator(mediaSession) {
               override fun getSupportedQueueNavigatorActions(player: Player): Long {
                 return PlaybackStateCompat.ACTION_PLAY_PAUSE or
@@ -375,8 +378,72 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
               }
             }
 
+    chapterQueueNavigator =
+            object : QueueNavigator {
+              override fun getSupportedQueueNavigatorActions(player: Player): Long {
+                return PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                        PlaybackStateCompat.ACTION_PLAY or
+                        PlaybackStateCompat.ACTION_PAUSE or
+                        PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM or
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+              }
+
+              override fun onSkipToQueueItem(player: Player, id: Long) {
+                skipToQueueItem(id)
+              }
+
+              override fun getActiveQueueItemId(player: Player): Long {
+                val chapterIndex = currentPlaybackSession?.getChapterIndexForTime(getCurrentTime()) ?: -1
+                return if (chapterIndex >= 0) chapterIndex.toLong() else 0L
+              }
+
+              override fun getQueue(player: Player): MutableList<MediaSessionCompat.QueueItem> {
+                val playbackSession = currentPlaybackSession ?: return mutableListOf()
+                val coverUri = playbackSession.getCoverUri(ctx)
+                var bitmap: Bitmap? = null
+                if (playbackSession.localLibraryItem?.coverContentUrl != null) {
+                  bitmap = try {
+                    if (Build.VERSION.SDK_INT < 28) {
+                      MediaStore.Images.Media.getBitmap(ctx.contentResolver, coverUri)
+                    } else {
+                      val source: ImageDecoder.Source =
+                              ImageDecoder.createSource(ctx.contentResolver, coverUri)
+                      ImageDecoder.decodeBitmap(source)
+                    }
+                  } catch (error: Exception) {
+                    Log.e(tag, "Chapter queue cover bitmap error $error")
+                    null
+                  }
+                }
+
+                return playbackSession.chapters.mapIndexed { index, chapter ->
+                  val extra = Bundle()
+                  extra.putString(
+                          MediaMetadataCompat.METADATA_KEY_ARTIST,
+                          playbackSession.displayAuthor
+                  )
+                  extra.putLong("chapter_start_ms", chapter.startMs)
+                  extra.putLong("chapter_end_ms", chapter.endMs)
+
+                  val descriptionBuilder =
+                          MediaDescriptionCompat.Builder()
+                                  .setMediaId("chapter:$index")
+                                  .setTitle(chapter.title?.takeIf { it.isNotBlank() } ?: "Chapter ${index + 1}")
+                                  .setSubtitle(playbackSession.displayTitle)
+                                  .setDescription(playbackSession.displayAuthor)
+                                  .setExtras(extra)
+
+                  bitmap?.let { descriptionBuilder.setIconBitmap(it) }
+                    ?: descriptionBuilder.setIconUri(coverUri)
+
+                  MediaSessionCompat.QueueItem(descriptionBuilder.build(), index.toLong())
+                }.toMutableList()
+              }
+            }
+
     setMediaSessionConnectorPlaybackActions()
-    mediaSessionConnector.setQueueNavigator(queueNavigator)
+    mediaSessionConnector.setQueueNavigator(timelineQueueNavigator)
     mediaSessionConnector.setPlaybackPreparer(MediaSessionPlaybackPreparer(this))
 
     mediaSession.setCallback(MediaSessionCallback(this))
@@ -588,18 +655,30 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                     JumpForwardCustomActionProvider(),
                     ChangePlaybackSpeedCustomActionProvider() // Will be pushed to far left
             )
-    if (playbackSession.mediaPlayer != PLAYER_CAST && mediaItems.size > 1) {
+    if (playbackSession.mediaPlayer != PLAYER_CAST && playbackSession.chapters.size > 1) {
+      customActionProviders.addAll(
+              listOf(
+                      SkipPreviousChapterCustomActionProvider(),
+                      SkipNextChapterCustomActionProvider(),
+              )
+      )
+      mediaSessionConnector.setQueueNavigator(chapterQueueNavigator)
+    } else if (playbackSession.mediaPlayer != PLAYER_CAST && mediaItems.size > 1) {
       customActionProviders.addAll(
               listOf(
                       SkipBackwardCustomActionProvider(),
                       SkipForwardCustomActionProvider(),
               )
       )
+      mediaSessionConnector.setQueueNavigator(timelineQueueNavigator)
+    } else {
+      mediaSessionConnector.setQueueNavigator(timelineQueueNavigator)
     }
     mediaSessionConnector.setCustomActionProviders(*customActionProviders.toTypedArray())
+    setMediaSessionConnectorPlaybackActions(playbackSession)
   }
 
-  fun setMediaSessionConnectorPlaybackActions() {
+  fun setMediaSessionConnectorPlaybackActions(playbackSession: PlaybackSession? = currentPlaybackSession) {
     var playbackActions =
             PlaybackStateCompat.ACTION_PLAY_PAUSE or
                     PlaybackStateCompat.ACTION_PLAY or
@@ -607,6 +686,13 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                     PlaybackStateCompat.ACTION_FAST_FORWARD or
                     PlaybackStateCompat.ACTION_REWIND or
                     PlaybackStateCompat.ACTION_STOP
+
+    if (playbackSession != null && (playbackSession.chapters.size > 1 || playbackSession.audioTracks.size > 1)) {
+      playbackActions = playbackActions or
+              PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+              PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+              PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM
+    }
 
     if (deviceSettings.allowSeekingOnMediaControls) {
       playbackActions = playbackActions or PlaybackStateCompat.ACTION_SEEK_TO
@@ -993,11 +1079,66 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   }
 
   fun skipToPrevious() {
-    currentPlayer.seekToPrevious()
+    if ((currentPlaybackSession?.chapters?.size ?: 0) > 1) {
+      skipToPreviousChapter()
+    } else {
+      currentPlayer.seekToPrevious()
+    }
   }
 
   fun skipToNext() {
-    currentPlayer.seekToNext()
+    if ((currentPlaybackSession?.chapters?.size ?: 0) > 1) {
+      skipToNextChapter()
+    } else {
+      currentPlayer.seekToNext()
+    }
+  }
+
+  fun skipToNextChapter() {
+    val nextChapter = getNextBookChapter()
+    if (nextChapter != null) {
+      seekPlayer(nextChapter.startMs)
+    } else {
+      currentPlayer.seekToNext()
+    }
+  }
+
+  fun skipToPreviousChapter() {
+    val playbackSession = currentPlaybackSession
+    if (playbackSession == null || playbackSession.chapters.isEmpty()) {
+      currentPlayer.seekToPrevious()
+      return
+    }
+
+    val currentTime = getCurrentTime()
+    val currentChapter = playbackSession.getChapterForTime(currentTime)
+    val restartThresholdMs = 3000L
+    if (currentChapter != null && currentTime - currentChapter.startMs > restartThresholdMs) {
+      seekPlayer(currentChapter.startMs)
+      return
+    }
+
+    val previousChapter = playbackSession.getPreviousChapterForTime(currentTime)
+    if (previousChapter != null) {
+      seekPlayer(previousChapter.startMs)
+    } else if (currentChapter != null) {
+      seekPlayer(currentChapter.startMs)
+    } else {
+      currentPlayer.seekToPrevious()
+    }
+  }
+
+  fun skipToChapter(chapterIndex: Int) {
+    val chapter = currentPlaybackSession?.chapters?.getOrNull(chapterIndex) ?: return
+    seekPlayer(chapter.startMs)
+  }
+
+  fun skipToQueueItem(id: Long) {
+    if (currentPlaybackSession?.chapters?.isNotEmpty() == true) {
+      skipToChapter(id.toInt())
+    } else {
+      currentPlayer.seekTo(id.toInt(), 0L)
+    }
   }
 
   fun jumpForward() {
@@ -2177,6 +2318,42 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       return PlaybackStateCompat.CustomAction.Builder(
                       CUSTOM_ACTION_SKIP_BACKWARD,
                       getContext().getString(R.string.action_skip_backward),
+                      R.drawable.skip_previous_24
+              )
+              .build()
+    }
+  }
+
+  inner class SkipNextChapterCustomActionProvider : CustomActionProvider {
+    override fun onCustomAction(player: Player, action: String, extras: Bundle?) {
+      /*
+      This does not appear to ever get called. Instead, MediaSessionCallback.onCustomAction() is
+      responsible to reacting to a custom action.
+       */
+    }
+
+    override fun getCustomAction(player: Player): PlaybackStateCompat.CustomAction? {
+      return PlaybackStateCompat.CustomAction.Builder(
+                      CUSTOM_ACTION_SKIP_NEXT_CHAPTER,
+                      getContext().getString(R.string.action_next_chapter),
+                      R.drawable.skip_next_24
+              )
+              .build()
+    }
+  }
+
+  inner class SkipPreviousChapterCustomActionProvider : CustomActionProvider {
+    override fun onCustomAction(player: Player, action: String, extras: Bundle?) {
+      /*
+      This does not appear to ever get called. Instead, MediaSessionCallback.onCustomAction() is
+      responsible to reacting to a custom action.
+       */
+    }
+
+    override fun getCustomAction(player: Player): PlaybackStateCompat.CustomAction? {
+      return PlaybackStateCompat.CustomAction.Builder(
+                      CUSTOM_ACTION_SKIP_PREVIOUS_CHAPTER,
+                      getContext().getString(R.string.action_previous_chapter),
                       R.drawable.skip_previous_24
               )
               .build()
