@@ -311,7 +311,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     // player's own state on media item transitions/timeline changes, dropping the cover art
     // bitmap that PlaybackSession.resolveCoverBitmapAsync resolves separately.
     mediaSessionConnector.setMediaMetadataProvider { _ ->
-      currentPlaybackSession?.getMediaMetadataCompat(ctx, getCurrentTime()) ?: MediaMetadataCompat.Builder().build()
+      currentPlaybackSession?.getMediaMetadataCompat(ctx, getCurrentTime(), deviceSettings.showChapterProgress) ?: MediaMetadataCompat.Builder().build()
     }
     timelineQueueNavigator =
             object : TimelineQueueNavigator(mediaSession) {
@@ -679,12 +679,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                     ChangePlaybackSpeedCustomActionProvider() // Will be pushed to far left
             )
     if (playbackSession.mediaPlayer != PLAYER_CAST && playbackSession.chapters.size > 1) {
-      customActionProviders.addAll(
-              listOf(
-                      SkipPreviousChapterCustomActionProvider(),
-                      SkipNextChapterCustomActionProvider(),
-              )
-      )
+      // Standard skip actions already map to chapter navigation, so don't duplicate them as
+      // custom actions in Android Auto's overflow menu. Jump actions remain custom actions.
       mediaSessionConnector.setQueueNavigator(chapterQueueNavigator)
     } else if (playbackSession.mediaPlayer != PLAYER_CAST && mediaItems.size > 1) {
       customActionProviders.addAll(
@@ -702,13 +698,20 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   }
 
   fun setMediaSessionConnectorPlaybackActions(playbackSession: PlaybackSession? = currentPlaybackSession) {
+    val hasChapterNavigation = playbackSession != null &&
+            playbackSession.mediaPlayer != PLAYER_CAST &&
+            playbackSession.chapters.size > 1
     var playbackActions =
             PlaybackStateCompat.ACTION_PLAY_PAUSE or
                     PlaybackStateCompat.ACTION_PLAY or
                     PlaybackStateCompat.ACTION_PAUSE or
-                    PlaybackStateCompat.ACTION_FAST_FORWARD or
-                    PlaybackStateCompat.ACTION_REWIND or
                     PlaybackStateCompat.ACTION_STOP
+
+    if (!hasChapterNavigation) {
+      playbackActions = playbackActions or
+              PlaybackStateCompat.ACTION_FAST_FORWARD or
+              PlaybackStateCompat.ACTION_REWIND
+    }
 
     if (playbackSession != null && (playbackSession.chapters.size > 1 || playbackSession.audioTracks.size > 1)) {
       playbackActions = playbackActions or
@@ -721,6 +724,10 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       playbackActions = playbackActions or PlaybackStateCompat.ACTION_SEEK_TO
     }
     mediaSessionConnector.setEnabledPlaybackActions(playbackActions)
+    if (playbackSession != null) {
+      mediaSessionConnector.invalidateMediaSessionMetadata()
+      refreshChapterMetadataIfChanged(force = true)
+    }
   }
 
   fun handlePlayerPlaybackError(errorMessage: String) {
@@ -935,13 +942,50 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     return currentPlaybackSession?.getChapterForTime(this.getCurrentTime())
   }
 
-  fun refreshChapterMetadataIfChanged() {
+  fun refreshChapterMetadataIfChanged(force: Boolean = false) {
     val playbackSession = currentPlaybackSession ?: return
     if (playbackSession.chapters.isEmpty()) return
     val chapterIndex = playbackSession.getChapterIndexForTime(getCurrentTime())
-    if (chapterIndex >= 0 && chapterIndex != lastMetadataChapterIndex) {
+    if (chapterIndex >= 0 && (force || chapterIndex != lastMetadataChapterIndex)) {
       lastMetadataChapterIndex = chapterIndex
       mediaSessionConnector.invalidateMediaSessionMetadata()
+    }
+    applyChapterPlaybackStateIfNeeded(restoreTotalProgress = force)
+  }
+
+  private fun applyChapterPlaybackStateIfNeeded(restoreTotalProgress: Boolean = false) {
+    val playbackSession = currentPlaybackSession ?: return
+    if (playbackSession.chapters.isEmpty()) return
+    val currentTime = getCurrentTime()
+    val chapterIndex = playbackSession.getChapterIndexForTime(currentTime)
+    val chapter = playbackSession.chapters.getOrNull(chapterIndex) ?: return
+    val existingState = mediaSession.controller.playbackState ?: return
+    val playbackSpeed = if (existingState.state == PlaybackStateCompat.STATE_PLAYING) {
+      currentPlayer.playbackParameters.speed
+    } else {
+      0f
+    }
+    val positionMs = if (deviceSettings.showChapterProgress) {
+      val chapterDurationMs = (chapter.endMs - chapter.startMs).coerceAtLeast(0L)
+      (currentTime - chapter.startMs).coerceIn(0L, chapterDurationMs)
+    } else if (restoreTotalProgress) {
+      currentTime
+    } else {
+      return
+    }
+    val chapterState = PlaybackStateCompat.Builder(existingState)
+            .setState(existingState.state, positionMs, playbackSpeed, SystemClock.elapsedRealtime())
+            .setActiveQueueItemId(chapterIndex.toLong())
+            .build()
+    mediaSession.setPlaybackState(chapterState)
+  }
+
+  fun handleMediaSeekTo(pos: Long) {
+    val chapter = if (deviceSettings.showChapterProgress) getCurrentBookChapter() else null
+    if (chapter != null) {
+      seekPlayer(chapter.startMs + pos)
+    } else {
+      seekPlayer(getCurrentTrackStartOffsetMs() + pos)
     }
   }
 
@@ -2393,42 +2437,6 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       return PlaybackStateCompat.CustomAction.Builder(
                       CUSTOM_ACTION_SKIP_BACKWARD,
                       getContext().getString(R.string.action_skip_backward),
-                      R.drawable.skip_previous_24
-              )
-              .build()
-    }
-  }
-
-  inner class SkipNextChapterCustomActionProvider : CustomActionProvider {
-    override fun onCustomAction(player: Player, action: String, extras: Bundle?) {
-      /*
-      This does not appear to ever get called. Instead, MediaSessionCallback.onCustomAction() is
-      responsible to reacting to a custom action.
-       */
-    }
-
-    override fun getCustomAction(player: Player): PlaybackStateCompat.CustomAction? {
-      return PlaybackStateCompat.CustomAction.Builder(
-                      CUSTOM_ACTION_SKIP_NEXT_CHAPTER,
-                      getContext().getString(R.string.action_next_chapter),
-                      R.drawable.skip_next_24
-              )
-              .build()
-    }
-  }
-
-  inner class SkipPreviousChapterCustomActionProvider : CustomActionProvider {
-    override fun onCustomAction(player: Player, action: String, extras: Bundle?) {
-      /*
-      This does not appear to ever get called. Instead, MediaSessionCallback.onCustomAction() is
-      responsible to reacting to a custom action.
-       */
-    }
-
-    override fun getCustomAction(player: Player): PlaybackStateCompat.CustomAction? {
-      return PlaybackStateCompat.CustomAction.Builder(
-                      CUSTOM_ACTION_SKIP_PREVIOUS_CHAPTER,
-                      getContext().getString(R.string.action_previous_chapter),
                       R.drawable.skip_previous_24
               )
               .build()

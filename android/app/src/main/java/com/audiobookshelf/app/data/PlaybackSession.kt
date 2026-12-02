@@ -243,9 +243,15 @@ class PlaybackSession(
   }
 
   @JsonIgnore
-  fun getMediaMetadataCompat(ctx: Context, currentTimeMs: Long = this.currentTimeMs): MediaMetadataCompat {
+  fun getMediaMetadataCompat(ctx: Context, currentTimeMs: Long = this.currentTimeMs, showChapterProgress: Boolean = false): MediaMetadataCompat {
     val coverUri = getCoverUri(ctx)
     val chapterLabel = getChapterLabelForTime(currentTimeMs)
+    val currentChapter = getChapterForTime(currentTimeMs)
+    val metadataDurationMs = if (showChapterProgress && currentChapter != null) {
+      (currentChapter.endMs - currentChapter.startMs).coerceAtLeast(0L)
+    } else {
+      totalDurationMs
+    }
     val displaySubtitle = chapterLabel ?: displayAuthor
     val displayDescription = if (!chapterLabel.isNullOrEmpty() && !displayAuthor.isNullOrEmpty()) {
       "$chapterLabel • $displayAuthor"
@@ -264,7 +270,7 @@ class PlaybackSession(
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ARTIST, displayAuthor)
                     .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, displayDescription)
                     .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, id)
-                      .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, totalDurationMs)
+                      .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, metadataDurationMs)
                     .putString(
                             MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI,
                             coverUri.toString()
