@@ -25,6 +25,13 @@ class ServerSocket extends EventEmitter {
   }
 
   connect(serverAddress, token) {
+    if (this.socket) {
+      this.socket.disconnect()
+      this.removeListeners()
+      this.socket = null
+      this.connected = false
+      this.isAuthenticated = false
+    }
     this.serverAddress = serverAddress
 
     const serverUrl = new URL(serverAddress)
@@ -41,6 +48,12 @@ class ServerSocket extends EventEmitter {
     }
     this.socket = io(serverHost, socketOptions)
     this.setSocketListeners()
+  }
+
+  reconnect() {
+    if (!this.serverAddress) return
+    console.log('[SOCKET] Forcing reconnect after network change')
+    this.connect(this.serverAddress, this.$store.getters['user/getToken'])
   }
 
   logout() {

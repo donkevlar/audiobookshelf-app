@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONException
 import org.json.JSONObject
@@ -718,15 +719,22 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
   }
 
   private suspend fun checkServerConnection(config:ServerConnectionConfig) : Boolean {
-    var successfulPing = false
-    suspendCoroutine { cont ->
-      apiHandler.pingServer(config) {
-        Log.d(tag, "checkServerConnection: Checked server conn for ${config.address} result = $it")
-        successfulPing = it
-        cont.resume(it)
+    // A ping issued immediately after an LTE/Wi-Fi swap can fail while routes/DNS are
+    // still settling, so retry briefly before treating the server as unreachable.
+    val retryDelaysMs = listOf(0L, 1000L, 2500L)
+    for ((attempt, retryDelayMs) in retryDelaysMs.withIndex()) {
+      if (retryDelayMs > 0) delay(retryDelayMs)
+      var successfulPing = false
+      suspendCoroutine { cont ->
+        apiHandler.pingServer(config) {
+          Log.d(tag, "checkServerConnection: Checked server conn for ${config.address} attempt ${attempt + 1} result = $it")
+          successfulPing = it
+          cont.resume(it)
+        }
       }
+      if (successfulPing) return true
     }
-    return successfulPing
+    return false
   }
 
   private suspend fun authorize(config:ServerConnectionConfig) : MutableList<MediaProgress> {

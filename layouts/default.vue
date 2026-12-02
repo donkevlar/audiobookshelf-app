@@ -57,6 +57,27 @@ export default {
         }
       }
     },
+    networkConnectionType: {
+      handler(newVal, oldVal) {
+        if (!this.hasMounted || !oldVal || !newVal || oldVal === newVal || newVal === 'none' || oldVal === 'none') {
+          return
+        }
+        // LTE<->Wi-Fi swaps keep networkConnected=true, so the boolean watcher above
+        // never fires. Recover explicitly after the new route has had a moment to settle.
+        console.log(`[default] network type changed ${oldVal} -> ${newVal}, recovering connection`)
+        setTimeout(() => {
+          if (!this.networkConnected) return
+          if (!this.user) {
+            this.attemptConnection()
+          } else {
+            this.$socket.reconnect()
+            setTimeout(() => {
+              this.syncLocalSessions(false)
+            }, 4000)
+          }
+        }, 1500)
+      }
+    },
     socketConnected: {
       handler(newVal, oldVal) {
         if (!this.hasMounted) {
@@ -89,6 +110,9 @@ export default {
     },
     networkConnected() {
       return this.$store.state.networkConnected
+    },
+    networkConnectionType() {
+      return this.$store.state.networkConnectionType
     },
     socketConnected() {
       return this.$store.state.socketConnected
@@ -163,10 +187,21 @@ export default {
         connectTimeout: 6000,
         serverConnectionConfig: serverConfig
       }
-      const authRes = await this.$nativeHttp.post(`${serverConfig.address}/api/authorize`, null, nativeHttpOptions).catch((error) => {
-        AbsLogger.error({ tag: 'default', message: `attemptConnection: Server auth failed (${serverConfig.name})` })
-        return false
-      })
+      // Retry briefly: an authorize issued during an LTE/Wi-Fi swap can fail while
+      // DNS/routes are still settling even though the server is reachable moments later.
+      let authRes = false
+      const authRetryDelays = [0, 1000, 2500, 5000]
+      for (let attempt = 0; attempt < authRetryDelays.length; attempt++) {
+        if (authRetryDelays[attempt]) {
+          await new Promise((resolve) => setTimeout(resolve, authRetryDelays[attempt]))
+        }
+        if (!this.networkConnected) break
+        authRes = await this.$nativeHttp.post(`${serverConfig.address}/api/authorize`, null, nativeHttpOptions).catch((error) => {
+          AbsLogger.error({ tag: 'default', message: `attemptConnection: Server auth failed (${serverConfig.name}) attempt ${attempt + 1}` })
+          return false
+        })
+        if (authRes) break
+      }
 
       if (!authRes) {
         this.attemptingConnection = false

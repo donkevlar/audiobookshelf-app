@@ -3,6 +3,8 @@ package com.audiobookshelf.app.server
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
@@ -106,11 +108,21 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  private fun makeRequest(request:Request, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
+  private fun makeRequest(request:Request, httpClient:OkHttpClient?, cb: (JSObject) -> Unit, attempt: Int = 0) {
     val client = httpClient ?: defaultClient
 
     client.newCall(request).enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
+        // GETs are safe to retry and often fail transiently during an LTE/Wi-Fi swap.
+        if (request.method == "GET" && attempt < 2) {
+          val retryDelayMs = (attempt + 1) * 1000L
+          Log.d(tag, "makeRequest: GET failed (${e.message}), retrying in ${retryDelayMs}ms (attempt ${attempt + 2})")
+          Handler(Looper.getMainLooper()).postDelayed({
+            makeRequest(request, httpClient, cb, attempt + 1)
+          }, retryDelayMs)
+          return
+        }
+
         Log.d(tag, "FAILURE TO CONNECT")
         e.printStackTrace()
 

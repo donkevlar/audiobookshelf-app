@@ -117,6 +117,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   lateinit var sleepTimerManager: SleepTimerManager
   lateinit var mediaProgressSyncer: MediaProgressSyncer
 
+  private var lastNetworkReloadTime = 0L
+  private var lastNetworkTransport: String? = null
   private var notificationId = 10
   private var channelId = "audiobookshelf_channel"
   private var channelName = "Audiobookshelf Channel"
@@ -233,16 +235,11 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     // Initialize widget
     DeviceManager.initializeWidgetUpdater(ctx)
 
-    // To listen for network change from metered to unmetered
-    val networkRequest =
-            NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    .build()
+    // Listen to the default network so LTE<->Wi-Fi swaps are observed too. The previous
+    // request required NOT_METERED, which meant cellular transitions were invisible.
     val connectivityManager =
             getSystemService(ConnectivityManager::class.java) as ConnectivityManager
-    connectivityManager.registerNetworkCallback(networkRequest, networkCallback)
+    connectivityManager.registerDefaultNetworkCallback(networkCallback)
 
     DbManager.initialize(ctx)
 
@@ -2215,6 +2212,14 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   private val networkCallback =
           object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+              super.onLost(network)
+              hasNetworkConnectivity = false
+              isUnmeteredNetwork = false
+              Log.i(tag, "Network lost")
+              clientEventEmitter?.onNetworkMeteredChanged(isUnmeteredNetwork)
+            }
+
             // Network capabilities have changed for the network
             override fun onCapabilitiesChanged(
                     network: Network,
@@ -2238,13 +2243,25 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                       "Network capabilities changed. hasNetworkConnectivity=$hasNetworkConnectivity | isUnmeteredNetwork=$isUnmeteredNetwork"
               )
               clientEventEmitter?.onNetworkMeteredChanged(isUnmeteredNetwork)
+              val networkTransport = when {
+                networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "other"
+              }
+              val transportChanged = lastNetworkTransport != null && lastNetworkTransport != networkTransport
+              lastNetworkTransport = networkTransport
               if (hasNetworkConnectivity) {
-                // Force android auto loading if libraries are empty.
-                // Lack of network connectivity is most likely reason for libraries being empty
+                // Reload Android Auto after a validated network appears or the transport
+                // changes (LTE<->Wi-Fi), where libraries may be stale even if non-empty.
+                // The timestamp guard avoids reload loops on capability churn.
+                val now = System.currentTimeMillis()
                 if (isBrowseTreeInitialized() &&
                                 firstLoadDone &&
-                                mediaManager.serverLibraries.isEmpty()
+                                (mediaManager.serverLibraries.isEmpty() || transportChanged) &&
+                                now - lastNetworkReloadTime > 15000
                 ) {
+                  lastNetworkReloadTime = now
                   forceReloadingAndroidAuto = true
                   notifyChildrenChanged("/")
                 }
