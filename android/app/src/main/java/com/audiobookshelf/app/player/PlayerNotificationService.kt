@@ -1018,7 +1018,14 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     val runnable = object : Runnable {
       override fun run() {
         refreshChapterMetadataIfChanged()
-        if (currentPlayer.isPlaying) {
+        // Keep ticking while playback is intended (playWhenReady), not only while isPlaying:
+        // a seek briefly buffers with isPlaying=false, and stopping here would leave the
+        // chapter playback state stale (stuck at the chapter end in Android Auto) after
+        // playback resumes, because the lazy isPlaying guard in PlayerListener suppresses
+        // the resume event that would otherwise restart this updater.
+        if (currentPlayer.playWhenReady &&
+                currentPlayer.playbackState != Player.STATE_ENDED &&
+                currentPlayer.playbackState != Player.STATE_IDLE) {
           chapterMetadataHandler.postDelayed(this, 1000L)
         }
       }

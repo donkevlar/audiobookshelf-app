@@ -37,6 +37,13 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
       Log.d(tag, "onPositionDiscontinuity: oldPosition=${oldPosition.positionMs}/${oldPosition.mediaItemIndex}, newPosition=${newPosition.positionMs}/${newPosition.mediaItemIndex}, isPlaying=${playerNotificationService.currentPlayer.isPlaying}, reason=$reason")
     }
     playerNotificationService.refreshChapterMetadataIfChanged()
+    // A seek can leave the chapter updater stopped (it may tick during buffering while
+    // isPlaying is false, and the lazy isPlaying guard below suppresses the resume event),
+    // so restart it here whenever playback is intended. Starting it is safe when it is
+    // already running: it replaces the pending tick instead of duplicating it.
+    if (playerNotificationService.currentPlayer.playWhenReady) {
+      playerNotificationService.startChapterMetadataUpdater()
+    }
   }
 
   override fun onIsPlayingChanged(isPlaying: Boolean) {
