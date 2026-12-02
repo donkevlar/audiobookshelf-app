@@ -229,19 +229,40 @@ class PlaybackSession(
    * Builds the current session metadata, including the cover art bitmap if it has already been resolved.
    */
   @JsonIgnore
-  fun getMediaMetadataCompat(ctx: Context): MediaMetadataCompat {
+  fun getChapterLabelForTime(timeMs: Long): String? {
+    val chapterIndex = getChapterIndexForTime(timeMs)
+    if (chapterIndex < 0) return null
+    val chapter = chapters.getOrNull(chapterIndex) ?: return null
+    val chapterTitle = chapter.title?.trim()
+    val chapterNumberLabel = "Chapter ${chapterIndex + 1}"
+    return when {
+      chapterTitle.isNullOrEmpty() -> chapterNumberLabel
+      chapterTitle.equals(chapterNumberLabel, ignoreCase = true) -> chapterNumberLabel
+      else -> "$chapterNumberLabel: $chapterTitle"
+    }
+  }
+
+  @JsonIgnore
+  fun getMediaMetadataCompat(ctx: Context, currentTimeMs: Long = this.currentTimeMs): MediaMetadataCompat {
     val coverUri = getCoverUri(ctx)
+    val chapterLabel = getChapterLabelForTime(currentTimeMs)
+    val displaySubtitle = chapterLabel ?: displayAuthor
+    val displayDescription = if (!chapterLabel.isNullOrEmpty() && !displayAuthor.isNullOrEmpty()) {
+      "$chapterLabel • $displayAuthor"
+    } else {
+      displaySubtitle
+    }
 
     val metadataBuilder =
             MediaMetadataCompat.Builder()
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, displayTitle)
                     .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, displayTitle)
-                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, displayAuthor)
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, displaySubtitle)
                     .putString(MediaMetadataCompat.METADATA_KEY_AUTHOR, displayAuthor)
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, displayAuthor)
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, displayAuthor)
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ARTIST, displayAuthor)
-                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, displayAuthor)
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, displayDescription)
                     .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, id)
                       .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, totalDurationMs)
                     .putString(

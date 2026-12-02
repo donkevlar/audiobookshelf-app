@@ -117,6 +117,9 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   lateinit var sleepTimerManager: SleepTimerManager
   lateinit var mediaProgressSyncer: MediaProgressSyncer
 
+  private var lastMetadataChapterIndex = -1
+  private val chapterMetadataHandler = Handler(Looper.getMainLooper())
+  private var chapterMetadataRunnable: Runnable? = null
   private var lastNetworkReloadTime = 0L
   private var lastNetworkTransport: String? = null
   private var notificationId = 10
@@ -308,7 +311,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     // player's own state on media item transitions/timeline changes, dropping the cover art
     // bitmap that PlaybackSession.resolveCoverBitmapAsync resolves separately.
     mediaSessionConnector.setMediaMetadataProvider { _ ->
-      currentPlaybackSession?.getMediaMetadataCompat(ctx) ?: MediaMetadataCompat.Builder().build()
+      currentPlaybackSession?.getMediaMetadataCompat(ctx, getCurrentTime()) ?: MediaMetadataCompat.Builder().build()
     }
     timelineQueueNavigator =
             object : TimelineQueueNavigator(mediaSession) {
@@ -557,12 +560,14 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
             playbackSession
     ) // Save playback session to use when app is closed
 
+    lastMetadataChapterIndex = -1
     metadataArtJob?.cancel()
     metadataArtJob =
             playbackSession.resolveCoverBitmapAsync(ctx, metadataScope) {
               mediaSessionConnector.invalidateMediaSessionMetadata()
             }
     mediaSessionConnector.invalidateMediaSessionMetadata()
+    refreshChapterMetadataIfChanged()
 
     AbsLogger.info("PlayerNotificationService", "preparePlayer: Started playback session for item ${currentPlaybackSession?.mediaItemId}. MediaPlayer ${currentPlaybackSession?.mediaPlayer}")
     // Notify client
@@ -930,6 +935,36 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     return currentPlaybackSession?.getChapterForTime(this.getCurrentTime())
   }
 
+  fun refreshChapterMetadataIfChanged() {
+    val playbackSession = currentPlaybackSession ?: return
+    if (playbackSession.chapters.isEmpty()) return
+    val chapterIndex = playbackSession.getChapterIndexForTime(getCurrentTime())
+    if (chapterIndex >= 0 && chapterIndex != lastMetadataChapterIndex) {
+      lastMetadataChapterIndex = chapterIndex
+      mediaSessionConnector.invalidateMediaSessionMetadata()
+    }
+  }
+
+  fun startChapterMetadataUpdater() {
+    stopChapterMetadataUpdater()
+    refreshChapterMetadataIfChanged()
+    val runnable = object : Runnable {
+      override fun run() {
+        refreshChapterMetadataIfChanged()
+        if (currentPlayer.isPlaying) {
+          chapterMetadataHandler.postDelayed(this, 1000L)
+        }
+      }
+    }
+    chapterMetadataRunnable = runnable
+    chapterMetadataHandler.postDelayed(runnable, 1000L)
+  }
+
+  fun stopChapterMetadataUpdater() {
+    chapterMetadataRunnable?.let { chapterMetadataHandler.removeCallbacks(it) }
+    chapterMetadataRunnable = null
+  }
+
   fun getEndTimeOfChapterOrTrack(): Long? {
     return getCurrentBookChapter()?.endMs ?: currentPlaybackSession?.getCurrentTrackEndTime()
   }
@@ -1219,6 +1254,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       Log.e(tag, "Exception clearing exoplayer $e")
     }
 
+    stopChapterMetadataUpdater()
+    lastMetadataChapterIndex = -1
     currentPlaybackSession = null
     mediaProgressSyncer.reset()
     clientEventEmitter?.onPlaybackClosed()

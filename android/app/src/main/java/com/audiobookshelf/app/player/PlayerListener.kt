@@ -36,6 +36,7 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
     } else {
       Log.d(tag, "onPositionDiscontinuity: oldPosition=${oldPosition.positionMs}/${oldPosition.mediaItemIndex}, newPosition=${newPosition.positionMs}/${newPosition.mediaItemIndex}, isPlaying=${playerNotificationService.currentPlayer.isPlaying}, reason=$reason")
     }
+    playerNotificationService.refreshChapterMetadataIfChanged()
   }
 
   override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -92,6 +93,13 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
     } else {
       Log.d(tag, "SeekBackTime: Player not playing set last pause time | playbackState=${player.playbackState}")
       lastPauseTime = System.currentTimeMillis()
+    }
+
+    if (isPlaying) {
+      playerNotificationService.startChapterMetadataUpdater()
+    } else {
+      playerNotificationService.stopChapterMetadataUpdater()
+      playerNotificationService.refreshChapterMetadataIfChanged()
     }
 
     // Start/stop progress sync interval
