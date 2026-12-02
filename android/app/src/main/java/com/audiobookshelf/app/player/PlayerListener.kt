@@ -112,9 +112,8 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
       playerNotificationService.stopChapterMetadataUpdater()
       playerNotificationService.refreshChapterMetadataIfChanged()
     }
-    // The connector writes its own playback state after this listener runs, so re-apply
-    // the chapter state once that update has settled (on pause there is no updater tick
-    // left to correct it).
+    // Backstop: re-apply the chapter state once any connector state update for this
+    // event has settled (on pause there is no updater tick left to correct it).
     playerNotificationService.scheduleChapterPlaybackStateRefresh()
 
     // Start/stop progress sync interval
@@ -181,6 +180,12 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
     if (events.contains(Player.EVENT_PLAYLIST_METADATA_CHANGED)) {
       Log.d(tag, "EVENT_PLAYLIST_METADATA_CHANGED ${playerNotificationService.getMediaPlayer()}")
     }
+
+    // This listener is registered after the media-session connector's, so the connector
+    // has already written its playback state for this event batch. Re-apply the
+    // chapter-relative state now so Android Auto never settles on the connector's
+    // total/window position between 1-second updater ticks.
+    playerNotificationService.refreshChapterMetadataIfChanged()
   }
 
   private fun calcPauseSeekBackTime() : Long {
