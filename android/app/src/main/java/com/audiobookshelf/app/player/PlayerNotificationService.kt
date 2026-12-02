@@ -410,6 +410,19 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                 return if (chapterIndex >= 0) chapterIndex.toLong() else MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()
               }
 
+              override fun getCurrentPosition(player: Player): Long {
+                // The connector builds every playback state from this position. Returning
+                // the chapter-relative position (or the book total when chapter progress
+                // is off) keeps connector states in agreement with the chapter metadata
+                // duration, instead of the two state writers fighting and making the
+                // Android Auto progress bar jump around.
+                val currentTime = getCurrentTime()
+                if (!deviceSettings.showChapterProgress) return currentTime
+                val chapter = currentPlaybackSession?.getChapterForTime(currentTime) ?: return currentTime
+                val chapterDurationMs = (chapter.endMs - chapter.startMs).coerceAtLeast(0L)
+                return (currentTime - chapter.startMs).coerceIn(0L, chapterDurationMs)
+              }
+
               override fun onCommand(
                       player: Player,
                       command: String,
@@ -949,14 +962,15 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     val playbackSession = currentPlaybackSession ?: return
     if (playbackSession.chapters.isEmpty()) return
     val chapterIndex = playbackSession.getChapterIndexForTime(getCurrentTime())
-    if (chapterIndex >= 0 && (force || chapterIndex != lastMetadataChapterIndex)) {
+    val chapterChanged = chapterIndex >= 0 && chapterIndex != lastMetadataChapterIndex
+    if (chapterIndex >= 0 && (force || chapterChanged)) {
       lastMetadataChapterIndex = chapterIndex
       mediaSessionConnector.invalidateMediaSessionMetadata()
     }
-    applyChapterPlaybackStateIfNeeded(restoreTotalProgress = force)
+    applyChapterPlaybackStateIfNeeded(restoreTotalProgress = force, chapterChanged = chapterChanged)
   }
 
-  private fun applyChapterPlaybackStateIfNeeded(restoreTotalProgress: Boolean = false) {
+  private fun applyChapterPlaybackStateIfNeeded(restoreTotalProgress: Boolean = false, chapterChanged: Boolean = false) {
     val playbackSession = currentPlaybackSession ?: return
     if (playbackSession.chapters.isEmpty()) return
     val currentTime = getCurrentTime()
@@ -974,6 +988,17 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     } else if (restoreTotalProgress) {
       currentTime
     } else {
+      return
+    }
+    // During steady playback the connector's states already carry the chapter-relative
+    // position (see chapterQueueNavigator.getCurrentPosition) and Android Auto
+    // extrapolates smoothly from them. Rewriting the state on every 1-second tick only
+    // resets the extrapolation anchor and makes the bar jump, so only write when forced,
+    // when the chapter rolled over, or when playback is not actively playing. Cast keeps
+    // the per-tick writes because the chapter queue navigator is not active there.
+    if (deviceSettings.showChapterProgress && !restoreTotalProgress && !chapterChanged &&
+            existingState.state == PlaybackStateCompat.STATE_PLAYING &&
+            playbackSession.mediaPlayer != PLAYER_CAST) {
       return
     }
     val chapterState = PlaybackStateCompat.Builder(existingState)
