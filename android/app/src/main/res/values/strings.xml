@@ -13,4 +13,6 @@
     <string name="action_next_chapter">Next Chapter</string>
     <string name="action_previous_chapter">Previous Chapter</string>
     <string name="action_change_speed">Change Playback Speed</string>
+    <string name="action_chapter_progress_on">Chapter Progress On</string>
+    <string name="action_chapter_progress_off">Chapter Progress Off</string>
 </resources>

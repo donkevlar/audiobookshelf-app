@@ -7,6 +7,7 @@ const val CUSTOM_ACTION_SKIP_BACKWARD = "com.audiobookshelf.customAction.skip_ba
 const val CUSTOM_ACTION_SKIP_NEXT_CHAPTER = "com.audiobookshelf.customAction.skip_next_chapter";
 const val CUSTOM_ACTION_SKIP_PREVIOUS_CHAPTER = "com.audiobookshelf.customAction.skip_previous_chapter";
 const val CUSTOM_ACTION_CHANGE_SPEED = "com.audiobookshelf.customAction.change_speed";
+const val CUSTOM_ACTION_TOGGLE_CHAPTER_PROGRESS = "com.audiobookshelf.customAction.toggle_chapter_progress";
 
 const val PLAYMETHOD_DIRECTPLAY = 0
 const val PLAYMETHOD_DIRECTSTREAM = 1

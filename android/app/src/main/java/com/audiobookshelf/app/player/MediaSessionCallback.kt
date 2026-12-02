@@ -286,6 +286,7 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
       CUSTOM_ACTION_SKIP_NEXT_CHAPTER -> playerNotificationService.skipToNextChapter()
       CUSTOM_ACTION_SKIP_PREVIOUS_CHAPTER -> playerNotificationService.skipToPreviousChapter()
       CUSTOM_ACTION_CHANGE_SPEED -> onChangeSpeed()
+      CUSTOM_ACTION_TOGGLE_CHAPTER_PROGRESS -> playerNotificationService.toggleChapterProgress()
     }
   }
 }

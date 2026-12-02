@@ -681,6 +681,9 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     if (playbackSession.mediaPlayer != PLAYER_CAST && playbackSession.chapters.size > 1) {
       // Standard skip actions already map to chapter navigation, so don't duplicate them as
       // custom actions in Android Auto's overflow menu. Jump actions remain custom actions.
+      // The chapter-progress toggle lives in the overflow menu as a checkbox-style action so it
+      // can be switched from Android Auto without opening the phone app's settings.
+      customActionProviders.add(ToggleChapterProgressCustomActionProvider())
       mediaSessionConnector.setQueueNavigator(chapterQueueNavigator)
     } else if (playbackSession.mediaPlayer != PLAYER_CAST && mediaItems.size > 1) {
       customActionProviders.addAll(
@@ -986,6 +989,26 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       seekPlayer(chapter.startMs + pos)
     } else {
       seekPlayer(getCurrentTrackStartOffsetMs() + pos)
+    }
+  }
+
+  // Toggles the showChapterProgress device setting from a media-control custom action (the
+  // checkbox in Android Auto's overflow menu). Persists the setting so the phone app's Settings
+  // toggle stays in sync, then refreshes the media session so the progress bar switches between
+  // chapter-relative and total runtime immediately.
+  fun toggleChapterProgress() {
+    val settings = DeviceManager.deviceData.deviceSettings
+            ?: DeviceSettings.default().also { DeviceManager.deviceData.deviceSettings = it }
+    settings.showChapterProgress = !settings.showChapterProgress
+    DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
+    Log.d(tag, "toggleChapterProgress: showChapterProgress=${settings.showChapterProgress}")
+    val playbackSession = currentPlaybackSession
+    if (playbackSession != null) {
+      // Re-registering the custom action providers rebuilds the playback state with the
+      // checkbox icon matching the new setting, and refreshes metadata/playback position.
+      setMediaSessionConnectorCustomActions(playbackSession)
+    } else {
+      setMediaSessionConnectorPlaybackActions()
     }
   }
 
@@ -2473,6 +2496,34 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                       CUSTOM_ACTION_CHANGE_SPEED,
                       getContext().getString(R.string.action_change_speed),
                       drawable
+              )
+              .setExtras(customActionExtras)
+              .build()
+    }
+  }
+
+  inner class ToggleChapterProgressCustomActionProvider : CustomActionProvider {
+    override fun onCustomAction(player: Player, action: String, extras: Bundle?) {
+      /*
+      This does not appear to ever get called. Instead, MediaSessionCallback.onCustomAction() is
+      responsible to reacting to a custom action.
+       */
+    }
+
+    override fun getCustomAction(player: Player): PlaybackStateCompat.CustomAction? {
+      // Checkbox-style toggle: checked means media controls show progress within the current
+      // chapter, unchecked means they show total runtime.
+      val showChapterProgress = deviceSettings.showChapterProgress
+      val customActionExtras = Bundle()
+      customActionExtras.putBoolean("showChapterProgress", showChapterProgress)
+      return PlaybackStateCompat.CustomAction.Builder(
+                      CUSTOM_ACTION_TOGGLE_CHAPTER_PROGRESS,
+                      getContext().getString(
+                              if (showChapterProgress) R.string.action_chapter_progress_on
+                              else R.string.action_chapter_progress_off
+                      ),
+                      if (showChapterProgress) R.drawable.ic_chapter_progress_on
+                      else R.drawable.ic_chapter_progress_off
               )
               .setExtras(customActionExtras)
               .build()
