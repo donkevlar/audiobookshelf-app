@@ -386,16 +386,37 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                         PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
               }
 
+              override fun onTimelineChanged(player: Player) {
+                mediaSession.setQueue(buildChapterQueue())
+              }
+
+              override fun onSkipToPrevious(player: Player) {
+                skipToPreviousChapter()
+              }
+
               override fun onSkipToQueueItem(player: Player, id: Long) {
                 skipToQueueItem(id)
               }
 
-              override fun getActiveQueueItemId(player: Player): Long {
-                val chapterIndex = currentPlaybackSession?.getChapterIndexForTime(getCurrentTime()) ?: -1
-                return if (chapterIndex >= 0) chapterIndex.toLong() else 0L
+              override fun onSkipToNext(player: Player) {
+                skipToNextChapter()
               }
 
-              override fun getQueue(player: Player): MutableList<MediaSessionCompat.QueueItem> {
+              override fun getActiveQueueItemId(player: Player?): Long {
+                val chapterIndex = currentPlaybackSession?.getChapterIndexForTime(getCurrentTime()) ?: -1
+                return if (chapterIndex >= 0) chapterIndex.toLong() else MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()
+              }
+
+              override fun onCommand(
+                      player: Player,
+                      command: String,
+                      extras: Bundle?,
+                      cb: ResultReceiver?
+              ): Boolean {
+                return false
+              }
+
+              private fun buildChapterQueue(): MutableList<MediaSessionCompat.QueueItem> {
                 val playbackSession = currentPlaybackSession ?: return mutableListOf()
                 val coverUri = playbackSession.getCoverUri(ctx)
                 var bitmap: Bitmap? = null
