@@ -235,6 +235,45 @@ function applyCssVars(branding) {
   }
 }
 
+const BRANDING_CACHE_KEY = 'abs_cached_branding'
+
+function readCachedBranding() {
+  if (typeof window === 'undefined' || !window.localStorage) return null
+  try {
+    const raw = window.localStorage.getItem(BRANDING_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || !parsed.branding) return null
+    return parsed
+  } catch (e) {
+    return null
+  }
+}
+
+function writeCachedBranding(branding, serverAddress) {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(
+      BRANDING_CACHE_KEY,
+      JSON.stringify({
+        branding,
+        serverAddress: serverAddress || null
+      })
+    )
+  } catch (e) {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function clearCachedBranding() {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.removeItem(BRANDING_CACHE_KEY)
+  } catch (e) {
+    // Ignore
+  }
+}
+
 export default ({ store }, inject) => {
   let activeBranding = { ...DEFAULT_BRANDING }
 
@@ -244,11 +283,12 @@ export default ({ store }, inject) => {
     resolveLogoUrl: resolveBrandingLogoUrl,
     extractFromServerSettings: extractBrandingFromServerSettings,
 
-    apply(branding, serverAddress = null) {
+    apply(branding, serverAddress = null, { persist = true } = {}) {
       const merged = {
         ...DEFAULT_BRANDING,
         ...(branding || {})
       }
+      const resolvedAddress = serverAddress || store?.getters['user/getServerAddress'] || null
       activeBranding = merged
       applyCssVars(merged)
 
@@ -259,8 +299,12 @@ export default ({ store }, inject) => {
       if (store) {
         store.commit('setServerBranding', {
           branding: merged,
-          serverAddress: serverAddress || store.getters['user/getServerAddress'] || null
+          serverAddress: resolvedAddress
         })
+      }
+
+      if (persist) {
+        writeCachedBranding(merged, resolvedAddress)
       }
     },
 
@@ -276,6 +320,7 @@ export default ({ store }, inject) => {
     reset() {
       activeBranding = { ...DEFAULT_BRANDING }
       applyCssVars(activeBranding)
+      clearCachedBranding()
 
       if (typeof document !== 'undefined') {
         document.title = DEFAULT_BRANDING.title
@@ -285,6 +330,12 @@ export default ({ store }, inject) => {
         store.commit('resetServerBranding')
       }
     }
+  }
+
+  // Restore last server branding synchronously before first Vue mount to prevent default-branding flash
+  const cached = readCachedBranding()
+  if (cached) {
+    brandingApi.apply(cached.branding, cached.serverAddress, { persist: false })
   }
 
   // Automatically re-apply branding when the user switches mobile theme (dark / black / light)
