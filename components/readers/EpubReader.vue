@@ -182,11 +182,40 @@
         </div>
       </div>
 
-      <!-- Switch audio source -->
+      <!-- Audio Source Selector (Audiobook vs Embedded) -->
       <div v-if="canSwitchAudioSource" class="pt-2 border-t border-border">
-        <button type="button" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-primary border border-border text-xs text-fg" @click.stop="toggleAudioSource">
-          <span class="material-symbols text-base">swap_horiz</span>
-          <span>Switch to {{ activeAudioSource === 'audiobook' ? 'Embedded Audio' : 'Audiobook' }}</span>
+        <p class="text-[11px] font-semibold uppercase tracking-wide text-fg-muted mb-2">Audio Source</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-xs font-medium transition-colors"
+            :class="activeAudioSource === 'audiobook' ? 'border-warning bg-warning/15 text-fg font-semibold' : 'bg-primary border-border text-fg-muted'"
+            @click.stop="selectAudioSource('audiobook')"
+          >
+            <span class="material-symbols text-base" :class="activeAudioSource === 'audiobook' ? 'text-warning' : ''">headphones</span>
+            <span>Audiobook</span>
+          </button>
+          <button
+            type="button"
+            class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-xs font-medium transition-colors"
+            :class="activeAudioSource === 'embedded' ? 'border-warning bg-warning/15 text-fg font-semibold' : 'bg-primary border-border text-fg-muted'"
+            @click.stop="selectAudioSource('embedded')"
+          >
+            <span class="material-symbols text-base" :class="activeAudioSource === 'embedded' ? 'text-warning' : ''">auto_stories</span>
+            <span>Embedded</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Close bottom audiobook mini-player without closing EPUB reader -->
+      <div v-if="isPlayerOpen" class="pt-2 border-t border-border">
+        <button
+          type="button"
+          class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-primary border border-error/50 text-xs text-error font-medium"
+          @click.stop="closeAudiobookPlayer"
+        >
+          <span class="material-symbols text-base">close</span>
+          <span>Close Audiobook Player</span>
         </button>
       </div>
     </div>
@@ -442,7 +471,8 @@ export default {
     isPlayerOpen() {
       this.$nextTick(() => this.refreshUI())
     },
-    hasReadAlongBar() {
+    hasReadAlongBar(val) {
+      this.$emit('read-along-changed', !!val)
       this.$nextTick(() => this.refreshUI())
     },
     isStreamingThisItem(streaming) {
@@ -1097,6 +1127,16 @@ export default {
         this.lastProgressSyncTs = Date.now()
         audioEl.play().catch((err) => console.error('[EpubReader] Embedded audio play failed', err))
       }
+    },
+
+    async selectAudioSource(targetSource) {
+      if (!targetSource || targetSource === this.activeAudioSource) return
+      await this.toggleAudioSource()
+    },
+
+    closeAudiobookPlayer() {
+      this.closePopovers()
+      this.$eventBus.$emit('close-stream')
     },
 
     async toggleAudioSource() {

@@ -22,7 +22,7 @@
     </div>
 
     <!-- ereader -->
-    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @highlights-updated="onHighlightsUpdated" @hook:mounted="readerMounted" />
+    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @highlights-updated="onHighlightsUpdated" @read-along-changed="onReadAlongChanged" @hook:mounted="readerMounted" />
 
     <!-- table of contents & highlights modal -->
     <modals-fullscreen-modal v-model="showTOCModal" :theme="ereaderTheme">
@@ -222,6 +222,7 @@ export default {
       chapters: [],
       highlights: [],
       tocTab: 'toc',
+      isReadAlongActive: false,
       isInittingWatchVolume: false,
       ereaderSettings: {
         theme: 'dark',
@@ -230,7 +231,7 @@ export default {
         lineSpacing: 115,
         spread: 'auto',
         textStroke: 0,
-        navigateWithVolume: 'enabled',
+        navigateWithVolume: 'none',
         navigateWithVolumeWhilePlaying: false,
         keepScreenAwake: false,
         readAlongHighlight: true,
@@ -482,6 +483,10 @@ export default {
     onHighlightsUpdated(list) {
       this.highlights = Array.isArray(list) ? list : []
     },
+    onReadAlongChanged(active) {
+      this.isReadAlongActive = !!active
+      this.initWatchVolume()
+    },
     highlightSwatchColor(color) {
       const map = {
         yellow: '#facc15',
@@ -622,7 +627,10 @@ export default {
       this.isInittingWatchVolume = true
       const isWatching = await VolumeButtons.isWatching()
 
-      if (this.ereaderSettings.navigateWithVolume !== 'none' && (this.ereaderSettings.navigateWithVolumeWhilePlaying || !this.isPlayerOpen)) {
+      const isReadAlong = this.isReadAlongActive || this.useLinkedEpub3 || !!this.ebookFile?.hasMediaOverlays
+      const allowVolumeNav = this.ereaderSettings.navigateWithVolume !== 'none' && (this.ereaderSettings.navigateWithVolumeWhilePlaying || (!this.isPlayerOpen && !isReadAlong))
+
+      if (allowVolumeNav) {
         if (!isWatching.value) {
           const options = {
             disableSystemVolumeHandler: true,
