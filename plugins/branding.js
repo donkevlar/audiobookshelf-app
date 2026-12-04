@@ -1,5 +1,5 @@
 export const DEFAULT_BRANDING = {
-  title: 'Audiobookshelf',
+  title: 'Audiobookshelf Plus',
   subtitle: null,
   logoUrl: null,
   colorScheme: 'default',
@@ -11,7 +11,7 @@ export const DEFAULT_BRANDING = {
 export const BRANDING_PRESETS = [
   {
     id: 'default',
-    name: 'Audiobookshelf Default',
+    name: 'Audiobookshelf Plus Default',
     description: 'Classic warm charcoal with emerald accent',
     colors: {
       bg: '#373838',
