@@ -2,10 +2,11 @@ import { io } from 'socket.io-client'
 import EventEmitter from 'events'
 
 class ServerSocket extends EventEmitter {
-  constructor(store) {
+  constructor(store, branding) {
     super()
 
     this.$store = store
+    this.$branding = branding
     this.socket = null
     this.connected = false
     this.serverAddress = null
@@ -70,6 +71,7 @@ class ServerSocket extends EventEmitter {
     this.socket.on('user_item_progress_updated', this.onUserItemProgressUpdated.bind(this))
     this.socket.on('playlist_added', this.onPlaylistAdded.bind(this))
     this.socket.on('library_updated', this.onLibraryUpdated.bind(this))
+    this.socket.on('server_settings_updated', this.onServerSettingsUpdated.bind(this))
     this.socket.io.on('reconnect_attempt', this.onReconnectAttempt.bind(this))
     this.socket.io.on('reconnect_error', this.onReconnectError.bind(this))
     this.socket.io.on('reconnect_failed', this.onReconnectFailed.bind(this))
@@ -145,6 +147,16 @@ class ServerSocket extends EventEmitter {
     this.emit('library_updated', library)
   }
 
+  onServerSettingsUpdated(serverSettings) {
+    console.log('[SOCKET] Server settings updated')
+    this.$store.commit('setServerSettings', serverSettings)
+    this.emit('server_settings_updated', serverSettings)
+    const branding = this.$branding || this.$store.$branding
+    if (branding) {
+      branding.applyFromServerSettings(serverSettings, this.serverAddress || this.$store.getters['user/getServerAddress'])
+    }
+  }
+
   onPlaylistAdded() {
     // Currently numUserPlaylists is only used for showing the playlist tab or not. Precise number is not necessary
     if (!this.$store.state.libraries.numUserPlaylists) {
@@ -154,5 +166,5 @@ class ServerSocket extends EventEmitter {
 }
 
 export default ({ app, store }, inject) => {
-  inject('socket', new ServerSocket(store))
+  inject('socket', new ServerSocket(store, app.$branding))
 }

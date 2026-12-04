@@ -5,10 +5,11 @@
         <span class="material-symbols text-4xl">arrow_back</span>
       </nuxt-link>
       <div class="absolute top-0 left-0 w-full p-6 flex items-center flex-col justify-center z-0 short:hidden">
-        <img src="/Logo.png" class="h-20 w-20 mb-2" />
-        <h1 class="text-2xl">audiobookshelf</h1>
+        <img :src="brandingLogoSrc" :alt="brandingTitle" class="h-20 w-20 mb-2 object-contain" @error="onLogoError" />
+        <h1 class="text-2xl text-center max-w-full truncate px-4">{{ brandingTitle }}</h1>
+        <p v-if="brandingSubtitle" class="text-sm text-fg-muted text-center max-w-xs truncate mt-0.5">{{ brandingSubtitle }}</p>
       </div>
-      <p class="hidden absolute short:block top-1.5 left-12 p-2 text-xl">audiobookshelf</p>
+      <p class="hidden absolute short:block top-1.5 left-12 p-2 text-xl max-w-[calc(100%-4rem)] truncate">{{ brandingTitle }}</p>
 
       <connection-server-connect-form v-if="deviceData" />
     </div>
@@ -31,11 +32,33 @@ export default {
   layout: 'blank',
   data() {
     return {
-      deviceData: null
+      deviceData: null,
+      logoFailed: false
     }
   },
-  computed: {},
+  watch: {
+    brandingLogoUrl() {
+      this.logoFailed = false
+    }
+  },
+  computed: {
+    brandingTitle() {
+      return this.$store.getters['getBrandingTitle']
+    },
+    brandingSubtitle() {
+      return this.$store.getters['getBrandingSubtitle']
+    },
+    brandingLogoUrl() {
+      return this.$store.getters['getBrandingLogoUrl']
+    },
+    brandingLogoSrc() {
+      return this.logoFailed ? '/Logo.png' : this.brandingLogoUrl
+    }
+  },
   methods: {
+    onLogoError() {
+      this.logoFailed = true
+    },
     async init() {
       await this.$store.dispatch('setupNetworkListener')
       this.deviceData = await this.$db.getDeviceData()
@@ -46,6 +69,7 @@ export default {
     // Reset data on logouts
     this.$store.commit('libraries/reset')
     this.$store.commit('setIsFirstLoad', true)
+    this.$branding.reset()
     this.init()
   }
 }

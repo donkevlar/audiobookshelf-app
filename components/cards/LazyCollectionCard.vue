@@ -20,6 +20,10 @@ export default {
     width: Number,
     height: Number,
     bookCoverAspectRatio: Number,
+    collectionMount: {
+      type: Object,
+      default: () => null
+    },
     isAltViewEnabled: Boolean
   },
   data() {
@@ -27,6 +31,13 @@ export default {
       collection: null,
       isSelectionMode: false,
       selected: false
+    }
+  },
+  watch: {
+    collectionMount(newVal) {
+      if (newVal) {
+        this.setEntity(newVal)
+      }
     }
   },
   computed: {
@@ -75,6 +86,10 @@ export default {
       }
     }
   },
-  mounted() {}
+  mounted() {
+    if (this.collectionMount) {
+      this.setEntity(this.collectionMount)
+    }
+  }
 }
 </script>

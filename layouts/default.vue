@@ -99,6 +99,11 @@ export default {
           this.socketDisconnectedTime = Date.now()
         }
       }
+    },
+    user(newVal, oldVal) {
+      if (!newVal && oldVal) {
+        this.$branding.reset()
+      }
     }
   },
   computed: {
@@ -241,6 +246,7 @@ export default {
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
+      this.$branding.applyFromServerSettings(serverSettings, serverConnectionConfig.address)
 
       this.$socket.connect(serverConnectionConfig.address, serverConnectionConfig.token)
 
@@ -405,6 +411,7 @@ export default {
 
       if (this.$store.state.user.serverConnectionConfig) {
         AbsLogger.info({ tag: 'default', message: `mounted: Server connected, init libraries (${this.$store.getters['user/getServerConfigName']})` })
+        this.$branding.applyFromServerSettings(this.$store.state.serverSettings, this.$store.state.user.serverConnectionConfig.address)
         await this.initLibraries()
       } else {
         AbsLogger.info({ tag: 'default', message: `mounted: Server not connected, attempt connection` })

@@ -9,6 +9,7 @@
         <cards-lazy-book-card v-if="type === 'book' || type === 'podcast'" :key="entity.id" :index="index" :book-mount="entity" :width="bookWidth" :height="entityHeight" :book-cover-aspect-ratio="bookCoverAspectRatio" :is-alt-view-enabled="altViewEnabled" class="mx-2 relative" />
         <cards-lazy-book-card v-if="type === 'episode'" :key="entity.recentEpisode.id" :index="index" :book-mount="entity" :width="bookWidth" :height="entityHeight" :book-cover-aspect-ratio="bookCoverAspectRatio" :is-alt-view-enabled="altViewEnabled" class="mx-2 relative" />
         <cards-lazy-series-card v-else-if="type === 'series'" :key="entity.id" :index="index" :series-mount="entity" :width="bookWidth * 2" :height="entityHeight" :book-cover-aspect-ratio="bookCoverAspectRatio" :is-alt-view-enabled="altViewEnabled" is-categorized class="mx-2 relative" />
+        <cards-lazy-collection-card v-else-if="type === 'collections'" :key="entity.id" :index="index" :collection-mount="entity" :width="bookWidth * 2" :height="entityHeight" :book-cover-aspect-ratio="bookCoverAspectRatio" :is-alt-view-enabled="altViewEnabled" class="mx-2 relative" />
         <cards-author-card v-else-if="type === 'authors'" :key="entity.id" :width="bookWidth / 1.25" :height="bookWidth" :author="entity" :size-multiplier="1" class="mx-2" />
       </template>
     </div>
@@ -37,14 +38,16 @@ export default {
   },
   computed: {
     entityPaddingBottom() {
-      if (!this.altViewEnabled) return 0
+      if (!this.altViewEnabled) {
+        return this.type === 'collections' ? 24 : 0
+      }
       if (this.type === 'authors') return 10
-      else if (this.type === 'series') return 40
+      else if (this.type === 'series' || this.type === 'collections') return 40
       return 60 * this.sizeMultiplier
     },
     shelfHeight() {
       if (this.altViewEnabled) {
-        var extraTitleSpace = this.type === 'authors' ? 10 : this.type === 'series' ? 50 : 60
+        var extraTitleSpace = this.type === 'authors' ? 10 : this.type === 'series' || this.type === 'collections' ? 50 : 60
         return this.entityHeight + extraTitleSpace * this.sizeMultiplier
       }
       return this.entityHeight + 40

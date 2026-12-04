@@ -242,7 +242,7 @@ export default {
       console.log('[categories] Local shelves set', this.shelves.length, this.lastLocalFetch)
 
       if (isConnectedToServerWithInternet) {
-        const categories = await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete`, { connectTimeout: 10000 }).catch((error) => {
+        const categories = await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete,collections`, { connectTimeout: 10000 }).catch((error) => {
           console.error('[categories] Failed to fetch categories', error)
           return []
         })
@@ -301,8 +301,9 @@ export default {
             }
             return ent
           })
-        } else if (shelf.type === 'series') {
+        } else if (shelf.type === 'series' || shelf.type === 'collections') {
           shelf.entities.forEach((ent) => {
+            if (!ent.books) return
             ent.books = ent.books.map((book) => {
               if (book.id === audiobook.id) return audiobook
               return book
@@ -317,8 +318,9 @@ export default {
           shelf.entities = shelf.entities.filter((ent) => {
             return ent.id !== audiobook.id
           })
-        } else if (shelf.type === 'series') {
+        } else if (shelf.type === 'series' || shelf.type === 'collections') {
           shelf.entities.forEach((ent) => {
+            if (!ent.books) return
             ent.books = ent.books.filter((book) => {
               return book.id !== audiobook.id
             })

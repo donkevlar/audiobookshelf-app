@@ -1,6 +1,7 @@
 import { Network } from '@capacitor/network'
 import { AbsAudioPlayer } from '@/plugins/capacitor'
 import { PlayMethod } from '@/plugins/constants'
+import { DEFAULT_BRANDING, resolveBrandingLogoUrl } from '@/plugins/branding'
 
 export const state = () => ({
   deviceData: null,
@@ -26,6 +27,8 @@ export const state = () => ({
   showSideDrawer: false,
   isNetworkListenerInit: false,
   serverSettings: null,
+  serverBranding: null,
+  serverBrandingAddress: null,
   lastBookshelfScrollData: {},
   lastItemScrollData: {}
 })
@@ -62,6 +65,20 @@ export const getters = {
   getServerSetting: (state) => (key) => {
     if (!state.serverSettings) return null
     return state.serverSettings[key]
+  },
+  getServerBranding: (state) => {
+    return state.serverBranding || DEFAULT_BRANDING
+  },
+  getBrandingTitle: (state) => {
+    return state.serverBranding?.title || DEFAULT_BRANDING.title
+  },
+  getBrandingSubtitle: (state) => {
+    return state.serverBranding?.subtitle || null
+  },
+  getBrandingLogoUrl: (state, getters, rootState, rootGetters) => {
+    const logoUrl = state.serverBranding?.logoUrl
+    const serverAddress = state.serverBrandingAddress || rootGetters['user/getServerAddress']
+    return resolveBrandingLogoUrl(logoUrl, serverAddress) || '/Logo.png'
   },
   getJumpForwardTime: (state) => {
     if (!state.deviceData?.deviceSettings) return 10
@@ -210,5 +227,13 @@ export const mutations = {
   setServerSettings(state, val) {
     state.serverSettings = val
     this.$localStore.setServerSettings(state.serverSettings)
+  },
+  setServerBranding(state, { branding, serverAddress } = {}) {
+    state.serverBranding = branding ? { ...DEFAULT_BRANDING, ...branding } : null
+    state.serverBrandingAddress = serverAddress || null
+  },
+  resetServerBranding(state) {
+    state.serverBranding = null
+    state.serverBrandingAddress = null
   }
 }

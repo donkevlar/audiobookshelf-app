@@ -445,6 +445,7 @@ export default {
         userId: null,
         username: null
       }
+      this.$branding.reset()
     },
     async connectToServer(config) {
       await this.$hapticsImpact()
@@ -524,10 +525,12 @@ export default {
       this.showForm = true
       this.showAuth = false
       this.error = null
+      this.$branding.reset()
     },
     editServerAddress() {
       this.error = null
       this.showAuth = false
+      this.$branding.reset()
     },
     /**
      * Validates a URL and reconstructs it with an optional protocol override.
@@ -680,6 +683,12 @@ export default {
           this.authMethods = statusData.data.authMethods || []
           this.oauth.buttonText = statusData.data.authFormData?.authOpenIDButtonText || 'Login with OpenID'
           this.serverConfig.version = statusData.data.serverVersion
+
+          if (statusData.data.branding) {
+            this.$branding.apply(statusData.data.branding, this.serverConfig.address)
+          } else {
+            this.$branding.reset()
+          }
 
           if (statusData.data.authFormData?.authOpenIDAutoLaunch && !preventAutoLogin) {
             this.clickLoginWithOpenId()
@@ -900,6 +909,7 @@ export default {
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
+      this.$branding.applyFromServerSettings(serverSettings, serverConnectionConfig.address)
 
       this.$socket.connect(this.serverConfig.address, this.serverConfig.token)
       this.$router.replace('/bookshelf')

@@ -2,7 +2,7 @@
   <div class="w-full h-16 bg-primary relative z-20">
     <div id="appbar" class="absolute top-0 left-0 w-full h-full flex items-center px-2">
       <nuxt-link v-show="!showBack" to="/" class="mr-3">
-        <img src="/Logo.png" class="h-10 w-10" />
+        <img :src="brandingLogoSrc" :alt="brandingTitle" class="h-10 w-10 object-contain" @error="onLogoError" />
       </nuxt-link>
       <a v-if="showBack" @click="back" aria-label="Back" class="rounded-full h-10 w-10 flex items-center justify-center mr-2 cursor-pointer">
         <span class="material-symbols text-3xl text-fg">arrow_back</span>
@@ -44,10 +44,25 @@ import { AbsAudioPlayer } from '@/plugins/capacitor'
 export default {
   data() {
     return {
-      onCastAvailableUpdateListener: null
+      onCastAvailableUpdateListener: null,
+      logoFailed: false
+    }
+  },
+  watch: {
+    brandingLogoUrl() {
+      this.logoFailed = false
     }
   },
   computed: {
+    brandingTitle() {
+      return this.$store.getters['getBrandingTitle']
+    },
+    brandingLogoUrl() {
+      return this.$store.getters['getBrandingLogoUrl']
+    },
+    brandingLogoSrc() {
+      return this.logoFailed ? '/Logo.png' : this.brandingLogoUrl
+    },
     isCastAvailable: {
       get() {
         return this.$store.state.isCastAvailable
@@ -80,6 +95,9 @@ export default {
     }
   },
   methods: {
+    onLogoError() {
+      this.logoFailed = true
+    },
     castClick() {
       if (this.$store.getters['getIsCurrentSessionLocal']) {
         this.$eventBus.$emit('cast-local-item')
