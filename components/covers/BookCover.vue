@@ -5,7 +5,7 @@
         <div class="absolute cover-bg" ref="coverBg" />
       </div>
 
-      <img v-if="fullCoverUrl" ref="cover" :src="fullCoverUrl" loading="lazy" @error="imageError" @load="imageLoaded" class="w-full h-full absolute top-0 left-0 z-10 duration-300 transition-opacity" :style="{ opacity: imageReady ? 1 : 0 }" :class="(showCoverBg && hasCover) || noBg ? 'object-contain' : 'object-fill'" />
+      <img v-if="effectiveCoverUrl" ref="cover" :src="effectiveCoverUrl" @error="imageError" @load="imageLoaded" class="w-full h-full absolute top-0 left-0 z-10 duration-300 transition-opacity" :style="{ opacity: imageReady ? 1 : 0 }" :class="(showCoverBg && hasCover) || noBg ? 'object-contain' : 'object-fill'" />
 
       <div v-show="loading && libraryItem" class="absolute top-0 left-0 h-full w-full flex items-center justify-center">
         <p class="text-center" :style="{ fontSize: 0.75 * sizeMultiplier + 'rem' }">{{ title }}</p>
@@ -56,12 +56,23 @@ export default {
       loading: true,
       imageFailed: false,
       showCoverBg: false,
-      imageReady: false
+      imageReady: false,
+      retryCount: 0,
+      retryTimer: null
     }
   },
   watch: {
     cover() {
       this.imageFailed = false
+    },
+    fullCoverUrl() {
+      this.imageFailed = false
+      this.retryCount = 0
+      if (this.retryTimer) {
+        clearTimeout(this.retryTimer)
+        this.retryTimer = null
+      }
+      this.$nextTick(this.checkImageComplete)
     }
   },
   computed: {
@@ -119,6 +130,14 @@ export default {
       var store = this.$store || this.$nuxt.$store
       return store.getters['globals/getLibraryItemCoverSrc'](this.libraryItem, this.placeholderUrl, this.raw)
     },
+    effectiveCoverUrl() {
+      if (!this.fullCoverUrl) return null
+      if (this.retryCount > 0 && (this.fullCoverUrl.startsWith('http://') || this.fullCoverUrl.startsWith('https://'))) {
+        const sep = this.fullCoverUrl.includes('?') ? '&' : '?'
+        return `${this.fullCoverUrl}${sep}_r=${this.retryCount}`
+      }
+      return this.fullCoverUrl
+    },
     cover() {
       return this.media.coverPath || this.placeholderUrl
     },
@@ -171,12 +190,33 @@ export default {
       this.$emit('imageLoaded', this.fullCoverUrl)
     },
     imageError(err) {
+      if (this.retryCount < 1 && this.fullCoverUrl && (this.fullCoverUrl.startsWith('http://') || this.fullCoverUrl.startsWith('https://'))) {
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null
+          this.retryCount++
+        }, 400)
+        return
+      }
       this.loading = false
       console.error('ImgError', err)
       this.imageFailed = true
+    },
+    checkImageComplete() {
+      const img = this.$refs.cover
+      if (img && img.complete && img.naturalWidth > 0 && !this.imageReady) {
+        this.imageLoaded()
+      }
     }
   },
-  mounted() {}
+  mounted() {
+    this.$nextTick(this.checkImageComplete)
+  },
+  beforeDestroy() {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
+  }
 }
 </script>
 

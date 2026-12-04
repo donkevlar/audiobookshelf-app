@@ -29,7 +29,7 @@
         <p :style="{ fontSize: sizeMultiplier * 0.8 + 'rem' }" class="text-fg-muted text-center">{{ title }}</p>
       </div>
 
-      <img v-show="libraryItem" ref="cover" :src="bookCoverSrc" class="w-full h-full transition-opacity duration-300" :class="showCoverBg ? 'object-contain' : 'object-fill'" @load="imageLoaded" :style="{ opacity: imageReady ? 1 : 0 }" />
+      <img v-show="libraryItem" ref="cover" :src="effectiveCoverSrc" class="w-full h-full transition-opacity duration-300" :class="showCoverBg ? 'object-contain' : 'object-fill'" @load="imageLoaded" @error="imageError" :style="{ opacity: imageReady ? 1 : 0 }" />
 
       <!-- Placeholder Cover Title & Author -->
       <div v-if="!hasCover" class="absolute top-0 left-0 right-0 bottom-0 w-full h-full flex items-center justify-center" :style="{ padding: placeholderCoverPadding + 'rem' }">
@@ -131,6 +131,9 @@ export default {
       isProcessingReadUpdate: false,
       libraryItem: null,
       imageReady: false,
+      coverRetryCount: 0,
+      coverFailed: false,
+      coverRetryTimer: null,
       selected: false,
       isSelectionMode: false,
       showCoverBg: false,
@@ -144,6 +147,15 @@ export default {
           this.libraryItem = newVal
         }
       }
+    },
+    bookCoverSrc() {
+      this.coverFailed = false
+      this.coverRetryCount = 0
+      if (this.coverRetryTimer) {
+        clearTimeout(this.coverRetryTimer)
+        this.coverRetryTimer = null
+      }
+      this.$nextTick(this.checkImageComplete)
     }
   },
   computed: {
@@ -174,6 +186,15 @@ export default {
         return this.placeholderUrl
       }
       return this.store.getters['globals/getLibraryItemCoverSrc'](this._libraryItem, this.placeholderUrl)
+    },
+    effectiveCoverSrc() {
+      if (this.coverFailed) return this.placeholderUrl
+      const src = this.bookCoverSrc
+      if (this.coverRetryCount > 0 && src && (src.startsWith('http://') || src.startsWith('https://'))) {
+        const sep = src.includes('?') ? '&' : '?'
+        return `${src}${sep}_r=${this.coverRetryCount}`
+      }
+      return src
     },
     libraryItemId() {
       return this._libraryItem.id
@@ -556,6 +577,24 @@ export default {
           this.showCoverBg = false
         }
       }
+    },
+    imageError() {
+      const src = this.bookCoverSrc
+      if (this.coverRetryCount < 1 && src && (src.startsWith('http://') || src.startsWith('https://'))) {
+        this.coverRetryTimer = setTimeout(() => {
+          this.coverRetryTimer = null
+          this.coverRetryCount++
+        }, 400)
+        return
+      }
+      this.coverFailed = true
+      this.imageReady = true
+    },
+    checkImageComplete() {
+      const img = this.$refs.cover
+      if (img && img.complete && img.naturalWidth > 0 && !this.imageReady) {
+        this.imageLoaded()
+      }
     }
   },
   mounted() {
@@ -565,6 +604,13 @@ export default {
       if (this.bookMount.localLibraryItem) {
         this.setLocalLibraryItem(this.bookMount.localLibraryItem)
       }
+    }
+    this.$nextTick(this.checkImageComplete)
+  },
+  beforeDestroy() {
+    if (this.coverRetryTimer) {
+      clearTimeout(this.coverRetryTimer)
+      this.coverRetryTimer = null
     }
   }
 }

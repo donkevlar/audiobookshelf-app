@@ -56,15 +56,16 @@ export default {
     },
     imgSrc() {
       if (!this.imagePath || !this.serverAddress) return null
+      const base = String(this.serverAddress).trim().replace(/\/+$/, '')
       const urlQuery = new URLSearchParams({ ts: this.updatedAt })
       if (this.$store.getters.getDoesServerImagesRequireToken) {
         urlQuery.append('token', this.$store.getters['user/getToken'])
       }
-      if (process.env.NODE_ENV !== 'production' && this.serverAddress.startsWith('http://192.168')) {
+      if (process.env.NODE_ENV !== 'production' && base.startsWith('http://192.168')) {
         // Testing
         return `http://localhost:3333/api/authors/${this.authorId}/image?${urlQuery.toString()}`
       }
-      return `${this.serverAddress}/api/authors/${this.authorId}/image?${urlQuery.toString()}`
+      return `${base}/api/authors/${this.authorId}/image?${urlQuery.toString()}`
     }
   },
   methods: {
@@ -86,6 +87,12 @@ export default {
       }
     }
   },
-  mounted() {}
+  mounted() {
+    this.$nextTick(() => {
+      if (this.$refs.img && this.$refs.img.complete && this.$refs.img.naturalWidth > 0) {
+        this.imageLoaded()
+      }
+    })
+  }
 }
 </script>
