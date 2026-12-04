@@ -115,214 +115,205 @@
       </div>
     </div>
 
-    <!-- Audiobook Sync Offset Popover -->
+    <!-- Read-Along Options Popover (Highlight, Auto-follow, Sentence jump, Sync Offset, Audio Source) -->
     <div
-      v-if="showOffsetMenu && activeAudioSource === 'audiobook'"
-      class="fixed right-3 z-40 w-72 rounded-lg bg-bg text-fg border border-border shadow-2xl p-3"
+      v-if="showOffsetMenu && hasReadAlongBar"
+      class="fixed right-3 z-40 w-72 rounded-lg bg-bg text-fg border border-border shadow-2xl p-3 space-y-3"
       :style="{ bottom: popoverBottomPx + 'px' }"
       @touchstart.stop
       @touchend.stop
       @mousedown.stop
       @mouseup.stop
     >
-      <div class="flex items-center justify-between pb-2 mb-2 border-b border-border">
-        <span class="text-xs font-semibold uppercase tracking-wide text-fg-muted">{{ $strings.LabelEpub3SyncOffset || 'Sync Offset' }}</span>
-        <button type="button" aria-label="Close sync offset menu" class="p-0.5 text-fg-muted" @click.stop="showOffsetMenu = false">
+      <div class="flex items-center justify-between pb-2 border-b border-border">
+        <span class="text-xs font-semibold uppercase tracking-wide text-fg-muted">{{ $strings.LabelEpub3ReadAlong || 'Read-Along' }}</span>
+        <button type="button" aria-label="Close read-along controls" class="p-0.5 text-fg-muted" @click.stop="showOffsetMenu = false">
           <span class="material-symbols text-lg">close</span>
         </button>
       </div>
-      <div class="flex items-center justify-between gap-1.5 mb-2">
-        <button type="button" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgeOffset(-0.25)">-0.25s</button>
-        <span class="font-mono text-sm font-semibold min-w-[54px] text-center">{{ formattedOffset }}</span>
-        <button type="button" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgeOffset(0.25)">+0.25s</button>
-        <button type="button" class="px-2 py-1.5 rounded bg-primary border border-border text-xs text-fg-muted" @click.stop="resetOffset">{{ $strings.ButtonReset || 'Reset' }}</button>
+
+      <!-- Quick toggles -->
+      <div class="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-xs font-medium"
+          :class="highlightSpokenEnabled ? 'bg-yellow-400/20 border-yellow-400/60 text-yellow-300' : 'bg-primary border-border text-fg-muted'"
+          @click.stop="toggleHighlightSpoken"
+        >
+          <span class="material-symbols text-base">border_color</span>
+          <span>Highlight</span>
+        </button>
+        <button
+          type="button"
+          class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border text-xs font-medium"
+          :class="autoFollow ? 'bg-accent/20 border-accent/60 text-accent' : 'bg-primary border-border text-fg-muted'"
+          @click.stop="autoFollow = !autoFollow"
+        >
+          <span class="material-symbols text-base">{{ autoFollow ? 'sync' : 'sync_disabled' }}</span>
+          <span>Auto-follow</span>
+        </button>
       </div>
-      <div v-if="offsetDirty && userCanUpdate" class="pt-2 border-t border-border flex justify-end">
-        <button type="button" class="px-3 py-1 rounded bg-accent text-primary font-semibold text-xs" @click.stop="saveOffsetToServer">
-          {{ $strings.ButtonSave || 'Save' }}
+
+      <!-- Sentence navigation -->
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-md bg-primary border border-border text-xs text-fg" @click.stop="jumpPrevCue">
+          <span class="material-symbols text-base">skip_previous</span>
+          <span>Prev sentence</span>
+        </button>
+        <button type="button" class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-md bg-primary border border-border text-xs text-fg" @click.stop="jumpNextCue">
+          <span>Next sentence</span>
+          <span class="material-symbols text-base">skip_next</span>
+        </button>
+      </div>
+
+      <!-- Sync Offset (audiobook mode) -->
+      <div v-if="activeAudioSource === 'audiobook'" class="pt-2 border-t border-border">
+        <p class="text-[11px] font-semibold uppercase tracking-wide text-fg-muted mb-2">{{ $strings.LabelEpub3SyncOffset || 'Sync Offset' }}</p>
+        <div class="flex items-center justify-between gap-1.5">
+          <button type="button" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgeOffset(-0.25)">-0.25s</button>
+          <span class="font-mono text-sm font-semibold min-w-[54px] text-center">{{ formattedOffset }}</span>
+          <button type="button" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgeOffset(0.25)">+0.25s</button>
+          <button type="button" class="px-2 py-1.5 rounded bg-primary border border-border text-xs text-fg-muted" @click.stop="resetOffset">{{ $strings.ButtonReset || 'Reset' }}</button>
+        </div>
+        <div v-if="offsetDirty && userCanUpdate" class="mt-2 flex justify-end">
+          <button type="button" class="px-3 py-1 rounded bg-accent text-primary font-semibold text-xs" @click.stop="saveOffsetToServer">
+            {{ $strings.ButtonSave || 'Save' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Switch audio source -->
+      <div v-if="canSwitchAudioSource" class="pt-2 border-t border-border">
+        <button type="button" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-primary border border-border text-xs text-fg" @click.stop="toggleAudioSource">
+          <span class="material-symbols text-base">swap_horiz</span>
+          <span>Switch to {{ activeAudioSource === 'audiobook' ? 'Embedded Audio' : 'Audiobook' }}</span>
         </button>
       </div>
     </div>
 
-    <!-- EPUB3 Read-Along Bottom Bar -->
+    <!-- EPUB3 Read-Along Bottom Bar (Mobile-friendly spacious layout) -->
     <div
       v-if="hasReadAlongBar"
       ref="readAlongBar"
-      class="fixed left-0 right-0 z-20 px-3 pt-2 pb-2 border-t border-border bg-primary text-fg shadow-lg"
+      class="fixed left-0 right-0 z-20 px-4 pt-2 pb-2.5 border-t border-border bg-primary text-fg shadow-lg"
       :style="{ bottom: isPlayerOpen ? '120px' : '0px' }"
       @touchstart.stop
       @touchend.stop
       @mousedown.stop
       @mouseup.stop
     >
-      <!-- Row 1: Timeline scrubber with chapter ticks -->
-      <div class="flex items-center gap-2 mb-1">
-        <span class="text-[11px] font-mono text-fg-muted w-11 text-right shrink-0">{{ formatTime(displayedTimelineTime) }}</span>
-        <div class="relative flex-1 flex items-center h-5">
-          <input
-            type="range"
-            min="0"
-            :max="timelineDuration || 1"
-            step="0.1"
-            :value="displayedTimelineTime"
-            class="w-full accent-accent relative z-10 h-1.5"
-            :aria-label="useChapterTrack ? 'Chapter timeline' : 'Read-along timeline'"
-            @mousedown.stop="isScrubbing = true"
-            @touchstart.stop="isScrubbing = true"
-            @input="onScrubPreview($event.target.value)"
-            @change="onScrubCommit($event.target.value)"
-            @mouseup.stop="isScrubbing = false"
-            @touchend.stop="isScrubbing = false"
-          />
-          <!-- Chapter tick marks (total book mode only) -->
-          <div v-if="!useChapterTrack && audioChapters.length > 1 && activeTotalDuration > 0" class="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 z-0">
-            <span
-              v-for="(ch, idx) in audioChapters"
-              :key="`tick-${idx}`"
-              class="absolute top-0 w-0.5 h-2 bg-fg/35"
-              :style="{ left: `${Math.min(100, Math.max(0, (ch.start / activeTotalDuration) * 100))}%` }"
-            ></span>
-          </div>
+      <!-- Row 1: Full-width timeline scrubber (never overlaps timestamps) -->
+      <div class="relative w-full flex items-center h-6 mb-0.5">
+        <input
+          type="range"
+          min="0"
+          :max="timelineDuration || 1"
+          step="0.1"
+          :value="displayedTimelineTime"
+          class="w-full accent-accent relative z-10 h-1.5"
+          :aria-label="useChapterTrack ? 'Chapter timeline' : 'Read-along timeline'"
+          @mousedown.stop="isScrubbing = true"
+          @touchstart.stop="isScrubbing = true"
+          @input="onScrubPreview($event.target.value)"
+          @change="onScrubCommit($event.target.value)"
+          @mouseup.stop="isScrubbing = false"
+          @touchend.stop="isScrubbing = false"
+        />
+        <!-- Chapter tick marks (total book mode only) -->
+        <div v-if="!useChapterTrack && audioChapters.length > 1 && activeTotalDuration > 0" class="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 z-0">
+          <span
+            v-for="(ch, idx) in audioChapters"
+            :key="`tick-${idx}`"
+            class="absolute top-0 w-0.5 h-2 bg-fg/35"
+            :style="{ left: `${Math.min(100, Math.max(0, (ch.start / activeTotalDuration) * 100))}%` }"
+          ></span>
         </div>
-        <span class="text-[11px] font-mono text-fg-muted w-11 shrink-0">{{ formatTime(timelineDuration) }}</span>
       </div>
 
-      <!-- Row 2: Chapter picker button + book progress -->
-      <div class="flex items-center justify-between gap-2 mb-1.5 text-[11px]">
+      <!-- Row 2: Timestamps on left/right + tappable chapter title in center -->
+      <div class="flex items-center justify-between gap-2 mb-2 text-[11px]">
+        <span class="font-mono text-fg-muted shrink-0">{{ formatTime(displayedTimelineTime) }}</span>
         <button
           v-if="audioChapters.length"
           type="button"
-          class="flex items-center gap-1 min-w-0 text-fg/90 active:text-accent truncate"
+          class="flex items-center justify-center gap-1 min-w-0 text-fg/90 active:text-accent truncate px-1"
           @click.stop="toggleChapterPicker"
         >
-          <span class="material-symbols text-sm shrink-0">list</span>
           <span class="truncate">{{ currentAudioChapterTitle }}</span>
-          <span class="material-symbols text-xs shrink-0">{{ showChapterPicker ? 'expand_more' : 'expand_less' }}</span>
+          <span class="material-symbols text-sm shrink-0">{{ showChapterPicker ? 'expand_more' : 'expand_less' }}</span>
         </button>
         <span v-else class="text-fg-muted truncate">{{ $strings.LabelEpub3ReadAlong || 'Read-Along' }}</span>
-        <span class="font-mono text-fg-muted shrink-0">{{ progress }}%</span>
+        <span class="font-mono text-fg-muted shrink-0">{{ formatTime(timelineDuration) }}</span>
       </div>
 
-      <!-- Row 3: Transport Controls + Utilities -->
-      <div class="flex items-center justify-between gap-1">
-        <!-- Transport -->
-        <div class="flex items-center gap-0.5">
+      <!-- Row 3: Spacious, thumb-friendly transport + Speed & Options -->
+      <div class="flex items-center justify-between">
+        <!-- Speed button -->
+        <button
+          type="button"
+          aria-label="Playback speed"
+          class="h-10 min-w-[46px] px-2 rounded-lg border font-mono text-xs font-semibold flex items-center justify-center shrink-0"
+          :class="showSpeedMenu ? 'bg-accent/25 border-accent text-accent' : 'bg-bg border-border text-fg'"
+          @click.stop="toggleSpeedMenu"
+        >
+          {{ currentPlaybackRate }}x
+        </button>
+
+        <!-- Primary Transport (5 generous buttons) -->
+        <div class="flex items-center justify-center gap-1.5">
           <button
-            v-if="audioChapters.length > 1"
             type="button"
-            :aria-label="$strings.LabelEpub3PrevChapter || 'Previous chapter'"
-            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
-            @click.stop="jumpPrevChapter"
+            :aria-label="audioChapters.length > 1 ? ($strings.LabelEpub3PrevChapter || 'Previous chapter') : ($strings.LabelEpub3PrevSentence || 'Previous sentence')"
+            class="w-10 h-10 rounded-full text-fg/90 active:bg-white/10 flex items-center justify-center"
+            @click.stop="audioChapters.length > 1 ? jumpPrevChapter() : jumpPrevCue()"
           >
-            <span class="material-symbols text-xl">first_page</span>
-          </button>
-          <button
-            type="button"
-            :aria-label="$strings.LabelEpub3PrevSentence || 'Previous sentence'"
-            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
-            @click.stop="jumpPrevCue"
-          >
-            <span class="material-symbols text-xl">skip_previous</span>
+            <span class="material-symbols text-2xl">skip_previous</span>
           </button>
           <button
             type="button"
             aria-label="Back 10 seconds"
-            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            class="w-10 h-10 rounded-full text-fg/90 active:bg-white/10 flex items-center justify-center"
             @click.stop="seekRelative(-10)"
           >
-            <span class="material-symbols text-xl">replay_10</span>
+            <span class="material-symbols text-2xl">replay_10</span>
           </button>
           <button
             type="button"
-            class="w-9 h-9 rounded-full bg-accent text-primary shadow-sm flex items-center justify-center mx-0.5 shrink-0 active:scale-95 transition-transform"
+            class="w-12 h-12 rounded-full bg-accent text-primary shadow-md flex items-center justify-center mx-1 shrink-0 active:scale-95 transition-transform"
             :aria-label="isReadAlongPlaying ? 'Pause Read-Along' : 'Play Read-Along'"
             @click.stop="toggleReadAlongPlay"
           >
-            <span v-if="loadingEmbeddedTrack" class="material-symbols text-xl animate-spin">progress_activity</span>
-            <span v-else class="material-symbols fill text-2xl">{{ isReadAlongPlaying ? 'pause' : 'play_arrow' }}</span>
+            <span v-if="loadingEmbeddedTrack" class="material-symbols text-2xl animate-spin">progress_activity</span>
+            <span v-else class="material-symbols fill text-3xl">{{ isReadAlongPlaying ? 'pause' : 'play_arrow' }}</span>
           </button>
           <button
             type="button"
             aria-label="Forward 10 seconds"
-            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            class="w-10 h-10 rounded-full text-fg/90 active:bg-white/10 flex items-center justify-center"
             @click.stop="seekRelative(10)"
           >
-            <span class="material-symbols text-xl">forward_10</span>
+            <span class="material-symbols text-2xl">forward_10</span>
           </button>
           <button
             type="button"
-            :aria-label="$strings.LabelEpub3NextSentence || 'Next sentence'"
-            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
-            @click.stop="jumpNextCue"
+            :aria-label="audioChapters.length > 1 ? ($strings.LabelEpub3NextChapter || 'Next chapter') : ($strings.LabelEpub3NextSentence || 'Next sentence')"
+            class="w-10 h-10 rounded-full text-fg/90 active:bg-white/10 flex items-center justify-center"
+            @click.stop="audioChapters.length > 1 ? jumpNextChapter() : jumpNextCue()"
           >
-            <span class="material-symbols text-xl">skip_next</span>
-          </button>
-          <button
-            v-if="audioChapters.length > 1"
-            type="button"
-            :aria-label="$strings.LabelEpub3NextChapter || 'Next chapter'"
-            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
-            @click.stop="jumpNextChapter"
-          >
-            <span class="material-symbols text-xl">last_page</span>
+            <span class="material-symbols text-2xl">skip_next</span>
           </button>
         </div>
 
-        <!-- Utilities -->
-        <div class="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            aria-label="Playback speed"
-            class="h-7 px-1.5 rounded border font-mono text-[11px] flex items-center justify-center"
-            :class="showSpeedMenu ? 'bg-accent/25 border-accent text-accent' : 'bg-bg border-border text-fg'"
-            @click.stop="toggleSpeedMenu"
-          >
-            {{ currentPlaybackRate }}x
-          </button>
-
-          <button
-            type="button"
-            :aria-label="$strings.LabelEpub3HighlightSpoken || 'Highlight spoken text'"
-            :aria-pressed="String(highlightSpokenEnabled)"
-            class="h-7 w-7 rounded border flex items-center justify-center"
-            :class="highlightSpokenEnabled ? 'bg-yellow-400/20 border-yellow-400/60 text-yellow-300' : 'bg-bg border-border text-fg-muted'"
-            @click.stop="toggleHighlightSpoken"
-          >
-            <span class="material-symbols text-base">border_color</span>
-          </button>
-
-          <button
-            type="button"
-            :aria-label="$strings.LabelEpub3AutoFollow || 'Auto-follow'"
-            :aria-pressed="String(autoFollow)"
-            class="h-7 w-7 rounded border flex items-center justify-center"
-            :class="autoFollow ? 'bg-accent/20 border-accent/60 text-accent' : 'bg-bg border-border text-fg-muted'"
-            @click.stop="autoFollow = !autoFollow"
-          >
-            <span class="material-symbols text-base">{{ autoFollow ? 'sync' : 'sync_disabled' }}</span>
-          </button>
-
-          <button
-            v-if="activeAudioSource === 'audiobook'"
-            type="button"
-            :aria-label="$strings.LabelEpub3SyncOffset || 'Sync Offset'"
-            class="h-7 px-1.5 rounded border flex items-center justify-center gap-0.5 text-[11px] font-mono"
-            :class="showOffsetMenu || offsetDirty ? 'bg-accent/25 border-accent text-accent' : 'bg-bg border-border text-fg'"
-            @click.stop="toggleOffsetMenu"
-          >
-            <span class="material-symbols text-sm">tune</span>
-          </button>
-
-          <button
-            v-if="canSwitchAudioSource"
-            type="button"
-            :aria-label="$strings.LabelEpub3SwitchAudioSource || 'Switch audio source'"
-            class="h-7 w-7 rounded border bg-bg border-border text-fg flex items-center justify-center"
-            @click.stop="toggleAudioSource"
-          >
-            <span class="material-symbols text-base">swap_horiz</span>
-          </button>
-        </div>
+        <!-- Read-Along Options button -->
+        <button
+          type="button"
+          aria-label="Read-Along options"
+          class="w-10 h-10 rounded-lg border flex items-center justify-center shrink-0"
+          :class="showOffsetMenu || offsetDirty ? 'bg-accent/25 border-accent text-accent' : 'bg-bg border-border text-fg'"
+          @click.stop="toggleOffsetMenu"
+        >
+          <span class="material-symbols text-xl">tune</span>
+        </button>
       </div>
 
       <audio
