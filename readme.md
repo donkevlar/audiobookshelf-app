@@ -5,13 +5,26 @@
 
 **Audiobookshelf Plus** is an enhanced fork of the [Audiobookshelf Mobile App](https://github.com/advplyr/audiobookshelf-app) for Android & iOS, designed to pair with [Audiobookshelf Plus Server](https://github.com/donkevlar/audiobookshelf) while remaining 100% compatible with upstream Audiobookshelf servers.
 
-### What's New in Audiobookshelf Plus Mobile
+> [!NOTE]
+> **AI-Assisted Development Notice:** The additional features, UI enhancements, Android Auto customizations, and streaming optimizations introduced in this **Audiobookshelf Plus** fork were developed with the assistance of AI coding tools and reviewed/tested by the maintainer. Core app architecture remains based on upstream [Audiobookshelf App](https://github.com/advplyr/audiobookshelf-app).
 
-- **EPUB3 Read-Along (Streaming & Offline)** — Synchronized spoken-text highlighting, embedded & audiobook audio source switching, mobile-optimized bottom player bar, fast `?lite=1` EPUB loading with progress bar, and full offline SMIL/archive playback
-- **Server Branding & Per-User Color Themes** — Automatic sync with server title, logo, and 12 built-in themes (plus custom hex palette), cached locally to prevent startup flash
-- **Customizable Android Auto** — Customizable and reorderable Android Auto navigation tabs (`Continue`, `Recent`, `Libraries`, `Downloads`, `Series`, `Authors`, `Collections`, `Discover`) plus custom Home shelves and accurate playable-download detection
-- **Optimized Audiobook Streaming** — Audiobook-tuned ExoPlayer buffering (5 min max buffer, 1.5s start, 3s rebuffer, 60s instant back-buffer), 150 MB cross-session LRU stream cache, multi-track fix, and smart Direct Play recovery on transient cellular drops
-- **Smart Download Options & Permissions** — Download Options modal for audiobooks and linked EPUB3s, and per-user `epub3ReadAlong` permission support
+### ✨ What's New in Audiobookshelf Plus Mobile
+
+- **EPUB3 Read-Along (Streaming & Offline)**
+  - Synchronized spoken-text highlighting, embedded & audiobook audio source switching, mobile-optimized bottom player bar, and quick close for the audiobook mini-player
+  - Fast `?lite=1` EPUB loading with download progress overlay, volume-button navigation disabled by default in Read-Along, and full offline SMIL/archive audio playback
+- **Server Branding & Per-User Color Themes**
+  - Automatically syncs server title, logo, and 12 built-in color themes (plus custom hex palette), cached locally to prevent startup flash
+  - Per-user and admin-global Color Theme picker directly in Settings
+- **Customizable Android Auto**
+  - Customizable and reorderable Android Auto navigation tabs (`Continue`, `Recent`, `Libraries`, `Downloads`, `Series`, `Authors`, `Collections`, `Discover`) configurable in Settings
+  - Supports custom Home shelves in Android Auto and ensures EPUB3-only downloads do not appear as playable audio downloads
+- **Optimized Audiobook Streaming (ExoPlayer)**
+  - Audiobook-tuned buffering (`60s` min, `5 min` max, `1.5s` start, `3s` rebuffer, and `60s` RAM back-buffer for instant zero-network rewinds and auto-rewind)
+  - Persistent 150 MB cross-session LRU stream cache (reuses M4B `moov` atoms and streamed byte ranges across sessions/restarts), multi-track Direct Play fix, and smart Direct Play recovery on transient cellular drops
+- **Smart Download Options & Permissions**
+  - Dedicated Download Options modal for selecting Audiobook and/or linked EPUB3 downloads
+  - Respects per-user `epub3ReadAlong` server permissions (backward-compatible with upstream servers and offline mode)
 
 ---
 
