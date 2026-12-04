@@ -1,9 +1,9 @@
 <template>
-  <div id="epub-frame" class="w-full relative">
-    <div id="viewer" class="h-full w-full"></div>
+  <div id="epub-frame" class="w-full relative" :style="epubFrameStyle">
+    <div id="viewer" ref="viewer" class="h-full w-full"></div>
 
     <!-- Loading / download progress overlay (large EPUB3 files can take a while) -->
-    <div v-if="isLoadingBook || loadError" class="absolute inset-0 z-20 flex items-center justify-center px-8" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white' : 'bg-black text-white'" @touchstart.stop @touchend.stop>
+    <div v-if="isLoadingBook || loadError" class="absolute inset-0 z-20 flex items-center justify-center px-8" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white' : 'bg-black text-white'" @touchstart.stop @touchend.stop @mousedown.stop @mouseup.stop>
       <div class="w-full max-w-xs flex flex-col items-center text-center">
         <template v-if="loadError">
           <span class="material-symbols text-4xl text-error mb-3">error</span>
@@ -22,7 +22,323 @@
       </div>
     </div>
 
-    <div class="fixed left-0 h-8 w-full px-4 flex items-center" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white/80' : 'bg-black text-white/80'" :style="{ bottom: isPlayerOpen ? '120px' : '0px' }">
+    <!-- Floating Text Selection Highlight Toolbar -->
+    <div
+      v-if="pendingSelection"
+      class="fixed left-1/2 -translate-x-1/2 z-40 px-3 py-2 rounded-full bg-bg text-fg border border-border shadow-xl flex items-center gap-2 text-xs"
+      :style="{ bottom: popoverBottomPx + 'px' }"
+      @touchstart.stop
+      @touchend.stop
+      @mousedown.stop
+      @mouseup.stop
+    >
+      <button
+        v-for="swatch in userHighlightSwatches"
+        :key="swatch.id"
+        type="button"
+        :aria-label="`Highlight ${swatch.label}`"
+        class="w-6 h-6 rounded-full border-2 border-white/60 active:scale-95 transition-transform"
+        :style="{ backgroundColor: swatch.hex }"
+        @click.stop="applyUserHighlight(swatch.id)"
+      ></button>
+      <button type="button" aria-label="Copy selected text" class="px-2 py-1 rounded bg-white/10 active:bg-white/20 flex items-center" @click.stop="copyPendingSelection">
+        <span class="material-symbols text-base">content_copy</span>
+      </button>
+      <button type="button" aria-label="Dismiss selection toolbar" class="p-1 rounded text-fg-muted active:text-fg flex items-center" @click.stop="dismissPendingSelection">
+        <span class="material-symbols text-base">close</span>
+      </button>
+    </div>
+
+    <!-- Audio Chapter Picker Popover -->
+    <div
+      v-if="showChapterPicker && audioChapters.length"
+      class="fixed left-1/2 -translate-x-1/2 z-40 w-[90vw] max-w-sm max-h-64 overflow-y-auto rounded-lg bg-bg text-fg border border-border shadow-2xl p-2"
+      :style="{ bottom: popoverBottomPx + 'px' }"
+      @touchstart.stop
+      @touchend.stop
+      @mousedown.stop
+      @mouseup.stop
+    >
+      <div class="flex items-center justify-between px-2 py-1.5 border-b border-border mb-1">
+        <span class="text-xs font-semibold uppercase tracking-wide text-fg-muted">{{ $strings.LabelEpub3Chapters || 'Chapters' }} ({{ audioChapters.length }})</span>
+        <button type="button" aria-label="Close chapter list" class="p-0.5 text-fg-muted" @click.stop="showChapterPicker = false">
+          <span class="material-symbols text-lg">close</span>
+        </button>
+      </div>
+      <div class="space-y-0.5">
+        <button
+          v-for="(ch, idx) in audioChapters"
+          :key="`aud-ch-${idx}`"
+          type="button"
+          class="w-full text-left px-2.5 py-2 rounded text-xs flex items-center justify-between gap-2 transition-colors"
+          :class="currentAudioChapterIndex === idx ? 'bg-accent/20 text-accent font-semibold' : 'text-fg active:bg-white/10'"
+          @click.stop="jumpToAudioChapter(ch)"
+        >
+          <span class="truncate">{{ ch.title }}</span>
+          <span class="font-mono text-[11px] text-fg-muted shrink-0">{{ formatTime(ch.start) }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Playback Speed Popover -->
+    <div
+      v-if="showSpeedMenu && hasReadAlongBar"
+      class="fixed right-3 z-40 w-64 rounded-lg bg-bg text-fg border border-border shadow-2xl p-3"
+      :style="{ bottom: popoverBottomPx + 'px' }"
+      @touchstart.stop
+      @touchend.stop
+      @mousedown.stop
+      @mouseup.stop
+    >
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-border">
+        <span class="text-xs font-semibold uppercase tracking-wide text-fg-muted">{{ $strings.LabelPlaybackSpeed || 'Playback Speed' }}</span>
+        <button type="button" aria-label="Close speed menu" class="p-0.5 text-fg-muted" @click.stop="showSpeedMenu = false">
+          <span class="material-symbols text-lg">close</span>
+        </button>
+      </div>
+      <div class="flex flex-wrap gap-1.5 mb-3">
+        <button
+          v-for="speed in parsedSpeedPresets"
+          :key="`spd-${speed}`"
+          type="button"
+          class="px-2.5 py-1.5 rounded text-xs font-mono border"
+          :class="Math.abs(currentPlaybackRate - speed) < 0.001 ? 'bg-accent border-accent text-primary font-semibold' : 'bg-primary border-border text-fg'"
+          @click.stop="setPlaybackRate(speed)"
+        >
+          {{ speed }}x
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-border">
+        <button type="button" aria-label="Decrease playback speed" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgePlaybackSpeed(-0.05)">-0.05</button>
+        <span class="font-mono text-sm font-semibold">{{ currentPlaybackRate }}x</span>
+        <button type="button" aria-label="Increase playback speed" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgePlaybackSpeed(0.05)">+0.05</button>
+      </div>
+    </div>
+
+    <!-- Audiobook Sync Offset Popover -->
+    <div
+      v-if="showOffsetMenu && activeAudioSource === 'audiobook'"
+      class="fixed right-3 z-40 w-72 rounded-lg bg-bg text-fg border border-border shadow-2xl p-3"
+      :style="{ bottom: popoverBottomPx + 'px' }"
+      @touchstart.stop
+      @touchend.stop
+      @mousedown.stop
+      @mouseup.stop
+    >
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-border">
+        <span class="text-xs font-semibold uppercase tracking-wide text-fg-muted">{{ $strings.LabelEpub3SyncOffset || 'Sync Offset' }}</span>
+        <button type="button" aria-label="Close sync offset menu" class="p-0.5 text-fg-muted" @click.stop="showOffsetMenu = false">
+          <span class="material-symbols text-lg">close</span>
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-1.5 mb-2">
+        <button type="button" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgeOffset(-0.25)">-0.25s</button>
+        <span class="font-mono text-sm font-semibold min-w-[54px] text-center">{{ formattedOffset }}</span>
+        <button type="button" class="px-2.5 py-1.5 rounded bg-primary border border-border font-mono text-xs" @click.stop="nudgeOffset(0.25)">+0.25s</button>
+        <button type="button" class="px-2 py-1.5 rounded bg-primary border border-border text-xs text-fg-muted" @click.stop="resetOffset">{{ $strings.ButtonReset || 'Reset' }}</button>
+      </div>
+      <div v-if="offsetDirty && userCanUpdate" class="pt-2 border-t border-border flex justify-end">
+        <button type="button" class="px-3 py-1 rounded bg-accent text-primary font-semibold text-xs" @click.stop="saveOffsetToServer">
+          {{ $strings.ButtonSave || 'Save' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- EPUB3 Read-Along Bottom Bar -->
+    <div
+      v-if="hasReadAlongBar"
+      ref="readAlongBar"
+      class="fixed left-0 right-0 z-20 px-3 pt-2 pb-2 border-t border-border bg-primary text-fg shadow-lg"
+      :style="{ bottom: isPlayerOpen ? '120px' : '0px' }"
+      @touchstart.stop
+      @touchend.stop
+      @mousedown.stop
+      @mouseup.stop
+    >
+      <!-- Row 1: Timeline scrubber with chapter ticks -->
+      <div class="flex items-center gap-2 mb-1">
+        <span class="text-[11px] font-mono text-fg-muted w-11 text-right shrink-0">{{ formatTime(displayedTimelineTime) }}</span>
+        <div class="relative flex-1 flex items-center h-5">
+          <input
+            type="range"
+            min="0"
+            :max="timelineDuration || 1"
+            step="0.1"
+            :value="displayedTimelineTime"
+            class="w-full accent-accent relative z-10 h-1.5"
+            :aria-label="useChapterTrack ? 'Chapter timeline' : 'Read-along timeline'"
+            @mousedown.stop="isScrubbing = true"
+            @touchstart.stop="isScrubbing = true"
+            @input="onScrubPreview($event.target.value)"
+            @change="onScrubCommit($event.target.value)"
+            @mouseup.stop="isScrubbing = false"
+            @touchend.stop="isScrubbing = false"
+          />
+          <!-- Chapter tick marks (total book mode only) -->
+          <div v-if="!useChapterTrack && audioChapters.length > 1 && activeTotalDuration > 0" class="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 z-0">
+            <span
+              v-for="(ch, idx) in audioChapters"
+              :key="`tick-${idx}`"
+              class="absolute top-0 w-0.5 h-2 bg-fg/35"
+              :style="{ left: `${Math.min(100, Math.max(0, (ch.start / activeTotalDuration) * 100))}%` }"
+            ></span>
+          </div>
+        </div>
+        <span class="text-[11px] font-mono text-fg-muted w-11 shrink-0">{{ formatTime(timelineDuration) }}</span>
+      </div>
+
+      <!-- Row 2: Chapter picker button + book progress -->
+      <div class="flex items-center justify-between gap-2 mb-1.5 text-[11px]">
+        <button
+          v-if="audioChapters.length"
+          type="button"
+          class="flex items-center gap-1 min-w-0 text-fg/90 active:text-accent truncate"
+          @click.stop="toggleChapterPicker"
+        >
+          <span class="material-symbols text-sm shrink-0">list</span>
+          <span class="truncate">{{ currentAudioChapterTitle }}</span>
+          <span class="material-symbols text-xs shrink-0">{{ showChapterPicker ? 'expand_more' : 'expand_less' }}</span>
+        </button>
+        <span v-else class="text-fg-muted truncate">{{ $strings.LabelEpub3ReadAlong || 'Read-Along' }}</span>
+        <span class="font-mono text-fg-muted shrink-0">{{ progress }}%</span>
+      </div>
+
+      <!-- Row 3: Transport Controls + Utilities -->
+      <div class="flex items-center justify-between gap-1">
+        <!-- Transport -->
+        <div class="flex items-center gap-0.5">
+          <button
+            v-if="audioChapters.length > 1"
+            type="button"
+            :aria-label="$strings.LabelEpub3PrevChapter || 'Previous chapter'"
+            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            @click.stop="jumpPrevChapter"
+          >
+            <span class="material-symbols text-xl">first_page</span>
+          </button>
+          <button
+            type="button"
+            :aria-label="$strings.LabelEpub3PrevSentence || 'Previous sentence'"
+            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            @click.stop="jumpPrevCue"
+          >
+            <span class="material-symbols text-xl">skip_previous</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Back 10 seconds"
+            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            @click.stop="seekRelative(-10)"
+          >
+            <span class="material-symbols text-xl">replay_10</span>
+          </button>
+          <button
+            type="button"
+            class="w-9 h-9 rounded-full bg-accent text-primary shadow-sm flex items-center justify-center mx-0.5 shrink-0 active:scale-95 transition-transform"
+            :aria-label="isReadAlongPlaying ? 'Pause Read-Along' : 'Play Read-Along'"
+            @click.stop="toggleReadAlongPlay"
+          >
+            <span v-if="loadingEmbeddedTrack" class="material-symbols text-xl animate-spin">progress_activity</span>
+            <span v-else class="material-symbols fill text-2xl">{{ isReadAlongPlaying ? 'pause' : 'play_arrow' }}</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Forward 10 seconds"
+            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            @click.stop="seekRelative(10)"
+          >
+            <span class="material-symbols text-xl">forward_10</span>
+          </button>
+          <button
+            type="button"
+            :aria-label="$strings.LabelEpub3NextSentence || 'Next sentence'"
+            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            @click.stop="jumpNextCue"
+          >
+            <span class="material-symbols text-xl">skip_next</span>
+          </button>
+          <button
+            v-if="audioChapters.length > 1"
+            type="button"
+            :aria-label="$strings.LabelEpub3NextChapter || 'Next chapter'"
+            class="p-1.5 rounded-full text-fg/85 active:bg-white/10 flex items-center"
+            @click.stop="jumpNextChapter"
+          >
+            <span class="material-symbols text-xl">last_page</span>
+          </button>
+        </div>
+
+        <!-- Utilities -->
+        <div class="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            aria-label="Playback speed"
+            class="h-7 px-1.5 rounded border font-mono text-[11px] flex items-center justify-center"
+            :class="showSpeedMenu ? 'bg-accent/25 border-accent text-accent' : 'bg-bg border-border text-fg'"
+            @click.stop="toggleSpeedMenu"
+          >
+            {{ currentPlaybackRate }}x
+          </button>
+
+          <button
+            type="button"
+            :aria-label="$strings.LabelEpub3HighlightSpoken || 'Highlight spoken text'"
+            :aria-pressed="String(highlightSpokenEnabled)"
+            class="h-7 w-7 rounded border flex items-center justify-center"
+            :class="highlightSpokenEnabled ? 'bg-yellow-400/20 border-yellow-400/60 text-yellow-300' : 'bg-bg border-border text-fg-muted'"
+            @click.stop="toggleHighlightSpoken"
+          >
+            <span class="material-symbols text-base">border_color</span>
+          </button>
+
+          <button
+            type="button"
+            :aria-label="$strings.LabelEpub3AutoFollow || 'Auto-follow'"
+            :aria-pressed="String(autoFollow)"
+            class="h-7 w-7 rounded border flex items-center justify-center"
+            :class="autoFollow ? 'bg-accent/20 border-accent/60 text-accent' : 'bg-bg border-border text-fg-muted'"
+            @click.stop="autoFollow = !autoFollow"
+          >
+            <span class="material-symbols text-base">{{ autoFollow ? 'sync' : 'sync_disabled' }}</span>
+          </button>
+
+          <button
+            v-if="activeAudioSource === 'audiobook'"
+            type="button"
+            :aria-label="$strings.LabelEpub3SyncOffset || 'Sync Offset'"
+            class="h-7 px-1.5 rounded border flex items-center justify-center gap-0.5 text-[11px] font-mono"
+            :class="showOffsetMenu || offsetDirty ? 'bg-accent/25 border-accent text-accent' : 'bg-bg border-border text-fg'"
+            @click.stop="toggleOffsetMenu"
+          >
+            <span class="material-symbols text-sm">tune</span>
+          </button>
+
+          <button
+            v-if="canSwitchAudioSource"
+            type="button"
+            :aria-label="$strings.LabelEpub3SwitchAudioSource || 'Switch audio source'"
+            class="h-7 w-7 rounded border bg-bg border-border text-fg flex items-center justify-center"
+            @click.stop="toggleAudioSource"
+          >
+            <span class="material-symbols text-base">swap_horiz</span>
+          </button>
+        </div>
+      </div>
+
+      <audio
+        ref="epub3Audio"
+        class="hidden"
+        preload="metadata"
+        @timeupdate="onEmbeddedTimeUpdate"
+        @ended="onEmbeddedTrackEnded"
+        @play="onEmbeddedPlay"
+        @pause="onEmbeddedPause"
+        @error="onEmbeddedAudioError"
+      />
+    </div>
+
+    <!-- Standard bottom location/progress bar (shown when Read-Along bar is not active) -->
+    <div v-else class="fixed left-0 h-8 w-full px-4 flex items-center" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white/80' : 'bg-black text-white/80'" :style="{ bottom: isPlayerOpen ? '120px' : '0px' }">
       <p v-if="totalLocations" class="text-xs text-slate-600">Location {{ currentLocationNum }} of {{ totalLocations }}</p>
       <div class="flex-grow" />
       <p class="text-xs">{{ progress }}%</p>
@@ -32,6 +348,18 @@
 
 <script>
 import ePub from 'epubjs'
+import { Dialog } from '@capacitor/dialog'
+import { AbsAudioPlayer } from '@/plugins/capacitor'
+import Epub3OverlaySync, { normalizeHref } from '@/utils/Epub3OverlaySync'
+
+const DEFAULT_SPEED_PRESETS = [1, 1.2, 1.25, 1.5]
+
+const USER_HIGHLIGHT_SWATCHES = [
+  { id: 'yellow', label: 'Yellow', hex: '#facc15', fill: 'rgba(250, 204, 21, 0.38)' },
+  { id: 'blue', label: 'Blue', hex: '#38bdf8', fill: 'rgba(56, 189, 248, 0.35)' },
+  { id: 'green', label: 'Green', hex: '#4ade80', fill: 'rgba(74, 222, 128, 0.35)' },
+  { id: 'orange', label: 'Orange', hex: '#fb923c', fill: 'rgba(251, 146, 60, 0.35)' }
+]
 
 export default {
   props: {
@@ -63,18 +391,80 @@ export default {
       downloadProgressPercent: null,
       initSeq: 0,
       isDestroyed: false,
+      readAlongBarHeight: 0,
       ereaderSettings: {
         theme: 'dark',
         font: 'serif',
         fontScale: 100,
         lineSpacing: 115,
-        textStroke: 0
-      }
+        textStroke: 0,
+        readAlongHighlight: true,
+        readAlongHighlightColor: 'yellow',
+        readAlongChapterTrack: false,
+        readAlongSpeedPresets: '1, 1.2, 1.25, 1.5'
+      },
+
+      // User passage highlights
+      userHighlightSwatches: USER_HIGHLIGHT_SWATCHES,
+      userHighlights: [],
+      pendingSelection: null,
+
+      // EPUB3 Media Overlays state
+      epub3Manifest: null,
+      /** @type {Epub3OverlaySync|null} */
+      overlaySync: null,
+      activeAudioSource: null, // 'embedded' | 'audiobook' | null
+      activeCue: null,
+      highlightedEl: null,
+      autoFollow: true,
+      showChapterPicker: false,
+      showSpeedMenu: false,
+      showOffsetMenu: false,
+      isNavigatingToCue: false,
+      pendingNavCue: null,
+      localAudioOffset: 0,
+      offsetDirty: false,
+
+      // Embedded EPUB3 audio state
+      embeddedTrackIndex: -1,
+      embeddedPlaying: false,
+      embeddedCurrentTime: 0,
+      scrubPreviewTime: 0,
+      isScrubbing: false,
+      isSwitchingTrack: false,
+      embeddedSeekSeq: 0,
+      embeddedPlaybackRate: 1,
+      loadingEmbeddedTrack: false,
+      hasPlayedEmbedded: false,
+      hasRetriedEmbeddedError: false,
+      lastProgressSyncTs: 0,
+
+      // Audiobook sync polling & iframe interaction
+      audiobookPollTimer: null,
+      isPollingAudiobookTime: false,
+      lastAudiobookTime: 0,
+      iframeClickHandlers: new Map(),
+      iframeTouchStart: null
     }
   },
   watch: {
     isPlayerOpen() {
-      this.refreshUI()
+      this.$nextTick(() => this.refreshUI())
+    },
+    hasReadAlongBar() {
+      this.$nextTick(() => this.refreshUI())
+    },
+    isStreamingThisItem(streaming) {
+      if (streaming && this.overlaySync && this.activeAudioSource === 'audiobook') {
+        this.startAudiobookPoll()
+      } else if (!streaming) {
+        this.stopAudiobookPoll()
+      }
+    },
+    isAudiobookPlaying(playing) {
+      if (playing && this.overlaySync && this.activeAudioSource === 'audiobook') {
+        this.startAudiobookPoll()
+      }
     }
   },
   computed: {
@@ -84,25 +474,78 @@ export default {
     },
     localLibraryItem() {
       if (this.isLocal) return this.libraryItem
-      return this.libraryItem.localLibraryItem || null
+      return this.libraryItem?.localLibraryItem || null
     },
     localLibraryItemId() {
       return this.localLibraryItem?.id
     },
     serverLibraryItemId() {
-      if (!this.isLocal) return this.libraryItem.id
+      if (!this.isLocal) return this.libraryItem?.id
       // Check if local library item is connected to the current server
-      if (!this.libraryItem.serverAddress || !this.libraryItem.libraryItemId) return null
+      if (!this.libraryItem?.serverAddress || !this.libraryItem?.libraryItemId) return null
       if (this.$store.getters['user/getServerAddress'] === this.libraryItem.serverAddress) {
         return this.libraryItem.libraryItemId
       }
       return null
     },
+    isSupplementaryEbook() {
+      return !!this.$store.state.ereaderFileId || (!!this.url && /\/ebook\/[^/?]+/.test(this.url))
+    },
+    manifestSourceQuery() {
+      return this.url && this.url.includes('/epub3') ? 'linked' : 'ebook'
+    },
+    userCanUpdate() {
+      return this.$store.getters['user/getUserCanUpdate']
+    },
     isPlayerOpen() {
       return this.$store.getters['getIsPlayerOpen']
     },
+    isStreamingThisItem() {
+      if (this.serverLibraryItemId && this.$store.getters['getIsMediaStreaming'](this.serverLibraryItemId)) {
+        return true
+      }
+      if (this.localLibraryItemId && this.$store.getters['getIsMediaStreaming'](this.localLibraryItemId)) {
+        return true
+      }
+      return false
+    },
+    isAudiobookPlaying() {
+      return this.isStreamingThisItem && !!this.$store.state.playerIsPlaying
+    },
+    isReadAlongPlaying() {
+      if (this.activeAudioSource === 'embedded') return this.embeddedPlaying
+      if (this.activeAudioSource === 'audiobook') return this.isAudiobookPlaying
+      return false
+    },
+    hasReadAlongBar() {
+      return !!(this.overlaySync && this.overlaySync.hasCues && this.activeAudioSource)
+    },
+    canSwitchAudioSource() {
+      return !!(this.epub3Manifest?.hasEmbeddedAudio && this.epub3Manifest?.hasAudiobookAudio)
+    },
+    highlightSpokenEnabled() {
+      return this.ereaderSettings.readAlongHighlight !== false
+    },
+    frameBottomReserved() {
+      if (!this.hasReadAlongBar) return this.isPlayerOpen ? 132 : 32
+      return (this.isPlayerOpen ? 120 : 0) + (this.readAlongBarHeight || 104)
+    },
+    epubFrameStyle() {
+      if (!this.hasReadAlongBar) return {}
+      const px = this.frameBottomReserved
+      return {
+        height: `calc(100% - ${px}px)`,
+        maxHeight: `calc(100% - ${px}px)`
+      }
+    },
     readerHeightOffset() {
+      if (this.hasReadAlongBar) {
+        return 48 + this.frameBottomReserved
+      }
       return this.isPlayerOpen ? 204 : 104
+    },
+    popoverBottomPx() {
+      return (this.isPlayerOpen ? 120 : 0) + (this.hasReadAlongBar ? this.readAlongBarHeight || 104 : 32) + 8
     },
     /** @returns {Array<ePub.NavItem>} */
     chapters() {
@@ -120,6 +563,9 @@ export default {
     },
     localStorageLocationsKey() {
       return `ebookLocations-${this.libraryItemId}`
+    },
+    localStorageHighlightsKey() {
+      return `epubHighlights-${this.libraryItemId}`
     },
     savedEbookLocation() {
       if (!this.keepProgress) return null
@@ -147,13 +593,123 @@ export default {
       if (this.downloadLoadedBytes > 0) return this.formatBytes(this.downloadLoadedBytes)
       return ''
     },
+    embeddedTotalDuration() {
+      return this.overlaySync?.totalDuration || 0
+    },
+    audiobookTotalDuration() {
+      return Number(this.$store.state.currentPlaybackSession?.duration) || Number(this.epub3Manifest?.audiobookDuration) || Number(this.libraryItem?.media?.duration) || this.embeddedTotalDuration || 0
+    },
+    activeTotalDuration() {
+      return this.activeAudioSource === 'audiobook' ? this.audiobookTotalDuration : this.embeddedTotalDuration
+    },
+    currentPlaybackTime() {
+      return this.activeAudioSource === 'audiobook' ? this.lastAudiobookTime : this.embeddedCurrentTime
+    },
+    displayedGlobalTime() {
+      return this.isScrubbing ? this.scrubPreviewTime : this.currentPlaybackTime
+    },
+    audioChapters() {
+      if (!this.overlaySync) return []
+      if (this.activeAudioSource === 'audiobook' && Array.isArray(this.epub3Manifest?.audiobookChapters) && this.epub3Manifest.audiobookChapters.length) {
+        return this.epub3Manifest.audiobookChapters.map((ch, idx) => ({
+          index: idx,
+          title: ch.title || `Chapter ${idx + 1}`,
+          start: Number(ch.start) || 0,
+          end: Number(ch.end) || 0,
+          isAudiobookChapter: true
+        }))
+      }
+      return this.overlaySync.getChaptersWithTitles(this.chapters)
+    },
+    currentAudioChapterInfo() {
+      if (!this.overlaySync || !this.audioChapters.length) return null
+      const applyOffset = this.activeAudioSource === 'audiobook' && !this.audioChapters[0]?.isAudiobookChapter
+      return this.overlaySync.findChapterAtTime(this.currentPlaybackTime, this.audioChapters, applyOffset)
+    },
+    currentAudioChapterIndex() {
+      return this.currentAudioChapterInfo?.index ?? -1
+    },
+    currentAudioChapterTitle() {
+      if (this.currentAudioChapterInfo?.chapter?.title) {
+        return this.currentAudioChapterInfo.chapter.title
+      }
+      return this.audioChapters[0]?.title || this.$strings.LabelEpub3Chapters || 'Chapters'
+    },
+    useChapterTrack() {
+      return !!this.ereaderSettings.readAlongChapterTrack && !!this.currentAudioChapterInfo?.chapter
+    },
+    timelineChapterStart() {
+      if (!this.useChapterTrack) return 0
+      return Number(this.currentAudioChapterInfo.chapter.start) || 0
+    },
+    timelineDuration() {
+      if (!this.useChapterTrack) return this.activeTotalDuration || 0
+      const ch = this.currentAudioChapterInfo.chapter
+      const start = Number(ch.start) || 0
+      const nextCh = this.audioChapters[this.currentAudioChapterInfo.index + 1]
+      const end = Number(ch.end) > start ? Number(ch.end) : nextCh ? Number(nextCh.start) : this.activeTotalDuration
+      return Math.max(0.1, (end || start) - start)
+    },
+    displayedTimelineTime() {
+      const globalTime = this.displayedGlobalTime
+      if (!this.useChapterTrack) return globalTime
+      return Math.max(0, Math.min(this.timelineDuration, globalTime - this.timelineChapterStart))
+    },
+    currentPlaybackRate() {
+      if (this.activeAudioSource === 'audiobook') {
+        return Number(this.$store.getters['user/getUserSetting']('playbackRate')) || 1
+      }
+      return this.embeddedPlaybackRate
+    },
+    parsedSpeedPresets() {
+      const raw = this.ereaderSettings.readAlongSpeedPresets
+      if (typeof raw === 'string' && raw.trim()) {
+        const parsed = raw
+          .split(',')
+          .map((v) => Number(v.trim()))
+          .filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 3)
+          .map((n) => Number(n.toFixed(2)))
+        if (parsed.length) {
+          return Array.from(new Set(parsed)).sort((a, b) => a - b)
+        }
+      }
+      return DEFAULT_SPEED_PRESETS
+    },
+    formattedOffset() {
+      const n = Number(this.localAudioOffset) || 0
+      return `${n >= 0 ? '+' : ''}${n.toFixed(2)}s`
+    },
+    spokenHighlightStyle() {
+      if (!this.highlightSpokenEnabled) return null
+      const isLight = this.ereaderSettings.theme === 'light'
+      const color = this.ereaderSettings.readAlongHighlightColor || 'yellow'
+
+      if (color === 'underline') {
+        const lineColor = isLight ? '#ca8a04' : '#facc15'
+        return {
+          'text-decoration': `underline solid ${lineColor} 2px!important`,
+          'text-underline-offset': '3px!important'
+        }
+      }
+
+      const palette = {
+        yellow: isLight ? 'rgba(250, 204, 21, 0.45)' : 'rgba(250, 204, 21, 0.30)',
+        blue: isLight ? 'rgba(56, 189, 248, 0.32)' : 'rgba(56, 189, 248, 0.30)',
+        green: isLight ? 'rgba(74, 222, 128, 0.35)' : 'rgba(74, 222, 128, 0.28)',
+        orange: isLight ? 'rgba(251, 146, 60, 0.36)' : 'rgba(251, 146, 60, 0.30)'
+      }
+      return {
+        'background-color': `${palette[color] || palette.yellow}!important`,
+        'border-radius': '3px'
+      }
+    },
     themeRules() {
       const isDark = this.ereaderSettings.theme === 'dark'
       const isBlack = this.ereaderSettings.theme === 'black'
       const fontColor = isDark ? '#fff' : isBlack ? '#fff' : '#000'
       const backgroundColor = isDark ? 'rgb(35 35 35)' : isBlack ? 'rgb(0 0 0)' : 'rgb(255, 255, 255)'
 
-      return {
+      const rules = {
         '*': {
           color: `${fontColor}!important`,
           'background-color': `${backgroundColor}!important`,
@@ -164,15 +720,56 @@ export default {
           color: `${fontColor}!important`
         }
       }
+
+      if (this.spokenHighlightStyle) {
+        rules['.abs-epub3-active, .abs-epub3-active *'] = this.spokenHighlightStyle
+        const customClass = this.overlaySync?.activeClass
+        if (customClass && customClass !== 'abs-epub3-active') {
+          rules[`.${customClass}, .${customClass} *`] = this.spokenHighlightStyle
+        }
+      }
+
+      return rules
     }
   },
   methods: {
+    formatTime(seconds) {
+      const s = Math.max(0, Math.floor(Number(seconds) || 0))
+      const hrs = Math.floor(s / 3600)
+      const mins = Math.floor((s % 3600) / 60)
+      const secs = s % 60
+      const pad = (v) => String(v).padStart(2, '0')
+      return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`
+    },
     formatBytes(bytes) {
       if (!bytes) return '0 MB'
       const mb = bytes / (1024 * 1024)
       return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`
     },
+    closePopovers() {
+      this.showChapterPicker = false
+      this.showSpeedMenu = false
+      this.showOffsetMenu = false
+    },
+    toggleChapterPicker() {
+      const next = !this.showChapterPicker
+      this.closePopovers()
+      this.showChapterPicker = next
+    },
+    toggleSpeedMenu() {
+      const next = !this.showSpeedMenu
+      this.closePopovers()
+      this.showSpeedMenu = next
+    },
+    toggleOffsetMenu() {
+      const next = !this.showOffsetMenu
+      this.closePopovers()
+      this.showOffsetMenu = next
+    },
     retryInitEpub() {
+      for (const view of Array.from(this.iframeClickHandlers.keys())) {
+        this.detachIframeClickHandler(view)
+      }
       try {
         this.book?.destroy()
       } catch (error) {
@@ -186,19 +783,57 @@ export default {
       this.initEpub()
     },
     updateSettings(settings) {
-      this.ereaderSettings = settings
+      this.ereaderSettings = {
+        ...this.ereaderSettings,
+        ...settings
+      }
 
       if (!this.rendition) return
 
       this.applyTheme()
+      if (!this.highlightSpokenEnabled) {
+        this.clearCurrentHighlight()
+      } else if (this.activeCue) {
+        this.highlightCue(this.activeCue, { scrollIfNeeded: false })
+      }
 
       const fontScale = settings.fontScale || 100
       this.rendition.themes.fontSize(`${fontScale}%`)
       this.rendition.themes.font(settings.font)
       this.rendition.spread(settings.spread || 'auto')
     },
+    toggleHighlightSpoken() {
+      const next = !this.highlightSpokenEnabled
+      this.$set(this.ereaderSettings, 'readAlongHighlight', next)
+      try {
+        const stored = JSON.parse(localStorage.getItem('ereaderSettings') || '{}')
+        stored.readAlongHighlight = next
+        localStorage.setItem('ereaderSettings', JSON.stringify(stored))
+      } catch (e) {}
+      this.applyTheme()
+      if (!next) {
+        this.clearCurrentHighlight()
+      } else if (this.activeCue) {
+        this.highlightCue(this.activeCue, { scrollIfNeeded: false })
+      }
+    },
     goToChapter(href) {
-      return this.rendition?.display(href)
+      this.closePopovers()
+      const res = this.rendition?.display(href)
+      // Also sync Read-Along audio when user picks a chapter from the ToC modal
+      if (this.overlaySync && this.activeAudioSource && href && !String(href).startsWith('epubcfi')) {
+        const sectionCue = this.overlaySync.findFirstCueForSection(href)
+        if (sectionCue) {
+          const isAudiobook = this.activeAudioSource === 'audiobook'
+          const targetTime = this.overlaySync.getAudioTimeForCue(sectionCue, isAudiobook)
+          if (isAudiobook && this.isStreamingThisItem) {
+            this.seekAudiobook(targetTime)
+          } else if (this.activeAudioSource === 'embedded') {
+            this.seekEmbeddedToGlobalTime(targetTime, this.embeddedPlaying)
+          }
+        }
+      }
+      return res
     },
     prev() {
       if (this.rendition) {
@@ -210,6 +845,896 @@ export default {
         this.rendition.next()
       }
     },
+
+    // =====================================================
+    // User Passage Highlights (localStorage per item)
+    // =====================================================
+
+    loadUserHighlights() {
+      if (!this.libraryItemId) return
+      try {
+        const raw = localStorage.getItem(this.localStorageHighlightsKey)
+        const parsed = raw ? JSON.parse(raw) : []
+        this.userHighlights = Array.isArray(parsed) ? parsed : []
+      } catch (e) {
+        this.userHighlights = []
+      }
+      this.$emit('highlights-updated', this.userHighlights)
+      this.renderAllUserHighlights()
+    },
+
+    saveUserHighlights() {
+      if (!this.libraryItemId) return
+      try {
+        localStorage.setItem(this.localStorageHighlightsKey, JSON.stringify(this.userHighlights))
+      } catch (error) {
+        console.warn('[EpubReader] Failed to persist user highlights', error)
+      }
+      this.$emit('highlights-updated', this.userHighlights)
+    },
+
+    renderUserHighlightAnnotation(hl) {
+      if (!this.rendition?.annotations || !hl?.cfiRange) return
+      const swatch = USER_HIGHLIGHT_SWATCHES.find((s) => s.id === hl.color) || USER_HIGHLIGHT_SWATCHES[0]
+      try {
+        this.rendition.annotations.remove(hl.cfiRange, 'highlight')
+      } catch (e) {}
+      try {
+        this.rendition.annotations.highlight(
+          hl.cfiRange,
+          { id: hl.id },
+          async () => {
+            const snippet = hl.text.length > 80 ? `${hl.text.slice(0, 80)}...` : hl.text
+            const { value } = await Dialog.confirm({
+              title: this.$strings.HeaderConfirm || 'Confirm',
+              message: `Remove this highlight? ("${snippet}")`
+            })
+            if (value) {
+              this.removeUserHighlight(hl.id)
+            }
+          },
+          'abs-user-highlight',
+          {
+            fill: swatch.fill,
+            'fill-opacity': '0.45',
+            'mix-blend-mode': 'multiply'
+          }
+        )
+      } catch (error) {
+        console.warn('[EpubReader] Failed to render highlight annotation', error)
+      }
+    },
+
+    renderAllUserHighlights() {
+      for (const hl of this.userHighlights) {
+        this.renderUserHighlightAnnotation(hl)
+      }
+    },
+
+    onTextSelected(cfiRange, contents) {
+      if (!cfiRange || this.isDestroyed) return
+      try {
+        const selection = contents?.window?.getSelection?.()
+        const text = selection ? selection.toString().trim() : ''
+        if (!text) return
+        this.closePopovers()
+        this.pendingSelection = {
+          cfiRange,
+          text: text.slice(0, 500),
+          contents
+        }
+      } catch (e) {}
+    },
+
+    applyUserHighlight(colorId) {
+      if (!this.pendingSelection) return
+      const { cfiRange, text, contents } = this.pendingSelection
+      const existingIdx = this.userHighlights.findIndex((h) => h.cfiRange === cfiRange)
+      const hl = {
+        id: existingIdx >= 0 ? this.userHighlights[existingIdx].id : `hl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        cfiRange,
+        text,
+        color: colorId || 'yellow',
+        createdAt: Date.now()
+      }
+      if (existingIdx >= 0) {
+        this.$set(this.userHighlights, existingIdx, hl)
+      } else {
+        this.userHighlights.unshift(hl)
+      }
+      this.renderUserHighlightAnnotation(hl)
+      this.saveUserHighlights()
+      try {
+        contents?.window?.getSelection?.()?.removeAllRanges?.()
+      } catch (e) {}
+      this.pendingSelection = null
+    },
+
+    removeUserHighlight(id) {
+      const idx = this.userHighlights.findIndex((h) => h.id === id)
+      if (idx < 0) return
+      const [removed] = this.userHighlights.splice(idx, 1)
+      if (removed?.cfiRange && this.rendition?.annotations) {
+        try {
+          this.rendition.annotations.remove(removed.cfiRange, 'highlight')
+        } catch (e) {}
+      }
+      this.saveUserHighlights()
+    },
+
+    async copyPendingSelection() {
+      if (!this.pendingSelection?.text) return
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(this.pendingSelection.text)
+          this.$toast.success('Copied to clipboard')
+        }
+      } catch (e) {}
+      this.dismissPendingSelection()
+    },
+
+    dismissPendingSelection() {
+      if (this.pendingSelection?.contents) {
+        try {
+          this.pendingSelection.contents.window?.getSelection?.()?.removeAllRanges?.()
+        } catch (e) {}
+      }
+      this.pendingSelection = null
+    },
+
+    // =====================================================
+    // EPUB3 Media Overlays (Read-Along) Synchronization
+    // =====================================================
+
+    buildTrackStreamUrl(track) {
+      const serverAddress = (this.$store.getters['user/getServerAddress'] || '').replace(/\/$/, '')
+      const token = this.$store.getters['user/getToken']
+      const trackPath = track?.contentUrl || `/api/items/${this.serverLibraryItemId}/epub3/audio/${track.index}`
+      const sep = trackPath.includes('?') ? '&' : '?'
+      const tokenParam = token ? `${sep}token=${encodeURIComponent(token)}` : ''
+      return `${serverAddress}${trackPath}${tokenParam}`
+    },
+
+    async loadEpub3Manifest() {
+      if (this.isLocal || !this.serverLibraryItemId || this.isSupplementaryEbook) return
+      try {
+        const manifest = await this.$axios.$get(`/api/items/${this.serverLibraryItemId}/epub3/manifest?source=${this.manifestSourceQuery}`)
+        if (this.isDestroyed) return
+        if (!manifest || !manifest.hasMediaOverlays) return
+
+        this.epub3Manifest = manifest
+        this.overlaySync = new Epub3OverlaySync(manifest)
+
+        const savedLocalOffset = localStorage.getItem(`epub3Offset-${this.serverLibraryItemId}`)
+        this.localAudioOffset = !this.userCanUpdate && savedLocalOffset !== null ? Number(savedLocalOffset) || 0 : Number(manifest.audioOffset) || 0
+        this.overlaySync.setAudioOffset(this.localAudioOffset)
+
+        if (manifest.syncMode === 'audiobook' && manifest.hasAudiobookAudio) {
+          this.activeAudioSource = 'audiobook'
+        } else if (manifest.syncMode === 'embedded' && manifest.hasEmbeddedAudio) {
+          this.activeAudioSource = 'embedded'
+        } else if (this.isStreamingThisItem && manifest.hasAudiobookAudio) {
+          this.activeAudioSource = 'audiobook'
+        } else if (manifest.hasEmbeddedAudio) {
+          this.activeAudioSource = 'embedded'
+        } else if (manifest.hasAudiobookAudio) {
+          this.activeAudioSource = 'audiobook'
+        }
+
+        this.applyTheme()
+
+        const savedAudioTime = Number(this.userItemProgress?.currentTime) || 0
+        let resumeTime = savedAudioTime > 0 ? savedAudioTime : 0
+        if (resumeTime === 0 && this.rendition?.location?.start?.href) {
+          const sectionCue = this.overlaySync.findFirstCueForSection(this.rendition.location.start.href)
+          if (sectionCue) {
+            resumeTime = this.overlaySync.getAudioTimeForCue(sectionCue, this.activeAudioSource === 'audiobook')
+          }
+        }
+
+        this.embeddedCurrentTime = resumeTime
+        this.lastAudiobookTime = resumeTime
+
+        if (this.activeAudioSource === 'audiobook' && this.isStreamingThisItem) {
+          this.startAudiobookPoll()
+        }
+
+        this.$nextTick(() => {
+          this.refreshUI()
+        })
+      } catch (error) {
+        // Silently ignore 404 or upstream servers that don't support EPUB3 manifests
+        if (error?.response?.status && error.response.status !== 404) {
+          console.warn('[EpubReader] Failed to load EPUB3 manifest', error)
+        }
+      }
+    },
+
+    getAudiobookPlayId() {
+      return this.localLibraryItemId || this.serverLibraryItemId
+    },
+
+    seekAudiobook(targetTime) {
+      const maxDur = this.audiobookTotalDuration || Infinity
+      const clamped = Math.max(0, Math.min(maxDur, Number(targetTime) || 0))
+      this.lastAudiobookTime = clamped
+      if (this.overlaySync) {
+        const cue = this.overlaySync.findCueAtTime(clamped, true)
+        if (cue) this.highlightCue(cue, { scrollIfNeeded: true })
+      }
+      if (this.isStreamingThisItem) {
+        AbsAudioPlayer.seek({ value: clamped })
+      } else {
+        this.$eventBus.$emit('play-item', {
+          libraryItemId: this.getAudiobookPlayId(),
+          serverLibraryItemId: this.serverLibraryItemId,
+          startTime: clamped
+        })
+      }
+      this.startAudiobookPoll()
+    },
+
+    async toggleReadAlongPlay() {
+      if (this.isDestroyed || !this.overlaySync || !this.activeAudioSource) return
+
+      if (this.activeAudioSource === 'audiobook') {
+        if (this.isAudiobookPlaying) {
+          this.$eventBus.$emit('pause-item')
+        } else {
+          const payload = {
+            libraryItemId: this.getAudiobookPlayId(),
+            serverLibraryItemId: this.serverLibraryItemId
+          }
+          if (!this.isStreamingThisItem && this.lastAudiobookTime > 0) {
+            payload.startTime = this.lastAudiobookTime
+          }
+          this.$eventBus.$emit('play-item', payload)
+          this.startAudiobookPoll()
+        }
+        return
+      }
+
+      const audioEl = this.$refs.epub3Audio
+      if (!audioEl) return
+      if (this.embeddedPlaying) {
+        audioEl.pause()
+      } else if (this.embeddedTrackIndex < 0) {
+        await this.seekEmbeddedToGlobalTime(this.embeddedCurrentTime, true)
+      } else {
+        audioEl.playbackRate = this.embeddedPlaybackRate
+        this.hasPlayedEmbedded = true
+        this.lastProgressSyncTs = Date.now()
+        audioEl.play().catch((err) => console.error('[EpubReader] Embedded audio play failed', err))
+      }
+    },
+
+    async toggleAudioSource() {
+      if (!this.canSwitchAudioSource || !this.overlaySync) return
+      this.closePopovers()
+
+      const currentCue = this.activeCue
+      if (this.activeAudioSource === 'embedded') {
+        const audioEl = this.$refs.epub3Audio
+        if (audioEl) audioEl.pause()
+        this.activeAudioSource = 'audiobook'
+        const targetAudiobookTime = currentCue
+          ? this.overlaySync.getAudioTimeForCue(currentCue, true)
+          : Math.max(0, this.embeddedCurrentTime - this.localAudioOffset)
+        this.lastAudiobookTime = targetAudiobookTime
+        if (this.isStreamingThisItem) {
+          AbsAudioPlayer.seek({ value: targetAudiobookTime })
+          this.startAudiobookPoll()
+        }
+      } else {
+        this.stopAudiobookPoll()
+        const wasPlaying = this.isAudiobookPlaying
+        if (wasPlaying) {
+          this.$eventBus.$emit('pause-item')
+        }
+        this.activeAudioSource = 'embedded'
+        const targetEmbeddedTime = currentCue ? currentCue.globalStart : this.overlaySync.toSmilTime(this.lastAudiobookTime, true)
+        this.embeddedCurrentTime = targetEmbeddedTime
+        if (wasPlaying) {
+          await this.seekEmbeddedToGlobalTime(targetEmbeddedTime, true)
+        }
+      }
+    },
+
+    waitForAudioMetadata(audioEl, seq) {
+      return new Promise((resolve, reject) => {
+        if (this.isDestroyed || seq !== this.embeddedSeekSeq) {
+          return reject(new Error('superseded'))
+        }
+        if (audioEl.readyState >= 1) {
+          return resolve()
+        }
+        const cleanup = () => {
+          audioEl.removeEventListener('loadedmetadata', onLoaded)
+          audioEl.removeEventListener('error', onError)
+        }
+        const onLoaded = () => {
+          cleanup()
+          resolve()
+        }
+        const onError = () => {
+          cleanup()
+          reject(new Error('Failed to load audio track metadata'))
+        }
+        audioEl.addEventListener('loadedmetadata', onLoaded)
+        audioEl.addEventListener('error', onError)
+      })
+    },
+
+    async seekEmbeddedToGlobalTime(globalTime, autoPlay = false, hasRetriedAuth = false) {
+      if (this.isDestroyed || !this.overlaySync) return
+      const target = this.overlaySync.findTrackAtTime(globalTime)
+      if (!target) return
+
+      const audioEl = this.$refs.epub3Audio
+      if (!audioEl) return
+
+      const seq = ++this.embeddedSeekSeq
+      const { track, localTime } = target
+
+      if (this.embeddedTrackIndex !== track.index || hasRetriedAuth) {
+        this.isSwitchingTrack = true
+        this.loadingEmbeddedTrack = true
+        try {
+          const streamUrl = this.buildTrackStreamUrl(track)
+          audioEl.src = streamUrl
+          audioEl.load()
+          await this.waitForAudioMetadata(audioEl, seq)
+          if (this.isDestroyed || seq !== this.embeddedSeekSeq) return
+          this.embeddedTrackIndex = track.index
+          this.hasRetriedEmbeddedError = false
+        } catch (error) {
+          if (error?.message === 'superseded' || this.isDestroyed) return
+          if (!hasRetriedAuth) {
+            try {
+              const refreshed = await this.$store.dispatch('user/refreshToken')
+              if (refreshed && !this.isDestroyed && seq === this.embeddedSeekSeq) {
+                this.isSwitchingTrack = false
+                this.loadingEmbeddedTrack = false
+                return this.seekEmbeddedToGlobalTime(globalTime, autoPlay, true)
+              }
+            } catch (refreshErr) {
+              console.warn('[EpubReader] Token refresh failed during embedded audio load', refreshErr)
+            }
+          }
+          console.error('[EpubReader] Failed to load embedded audio track', track.index, error)
+          this.$toast.error('Failed to load embedded EPUB3 audio track')
+          return
+        } finally {
+          if (seq === this.embeddedSeekSeq) {
+            this.isSwitchingTrack = false
+            this.loadingEmbeddedTrack = false
+          }
+        }
+      }
+
+      if (this.isDestroyed || seq !== this.embeddedSeekSeq) return
+
+      audioEl.currentTime = localTime
+      audioEl.playbackRate = this.embeddedPlaybackRate
+      this.embeddedCurrentTime = track.startOffset + localTime
+      this.hasPlayedEmbedded = true
+
+      const cue = this.overlaySync.findCueAtTime(this.embeddedCurrentTime, false)
+      if (cue) this.highlightCue(cue, { scrollIfNeeded: true })
+
+      if (autoPlay) {
+        this.lastProgressSyncTs = Date.now()
+        audioEl.play().catch((err) => {
+          if (!this.isDestroyed) console.error('[EpubReader] Embedded audio play failed', err)
+        })
+      }
+    },
+
+    onEmbeddedTimeUpdate() {
+      if (this.isSwitchingTrack || this.isScrubbing || this.isDestroyed) return
+      const audioEl = this.$refs.epub3Audio
+      if (!audioEl || this.embeddedTrackIndex < 0 || !this.overlaySync) return
+      const track = this.overlaySync.audioTracks[this.embeddedTrackIndex]
+      if (!track) return
+
+      const globalTime = track.startOffset + (audioEl.currentTime || 0)
+      this.embeddedCurrentTime = globalTime
+
+      const cue = this.overlaySync.findCueAtTime(globalTime, false)
+      if (cue && cue.id !== this.activeCue?.id) {
+        this.highlightCue(cue, { scrollIfNeeded: true })
+      }
+
+      const now = Date.now()
+      if (this.embeddedPlaying && this.hasPlayedEmbedded && now - this.lastProgressSyncTs >= 10000) {
+        this.lastProgressSyncTs = now
+        this.syncUnifiedProgress(globalTime)
+      }
+    },
+
+    async onEmbeddedTrackEnded() {
+      if (this.isDestroyed || !this.overlaySync) return
+      const nextTrack = this.overlaySync.audioTracks.find((t) => t.index > this.embeddedTrackIndex && t.existsInArchive !== false)
+      if (nextTrack) {
+        await this.seekEmbeddedToGlobalTime(nextTrack.startOffset, true)
+      } else {
+        this.embeddedPlaying = false
+        this.syncUnifiedProgress(this.overlaySync.totalDuration, { isFinished: true })
+      }
+    },
+
+    onEmbeddedPlay() {
+      this.embeddedPlaying = true
+      this.hasPlayedEmbedded = true
+      this.hasRetriedEmbeddedError = false
+      this.lastProgressSyncTs = Date.now()
+    },
+
+    onEmbeddedPause() {
+      this.embeddedPlaying = false
+      if (this.hasPlayedEmbedded) {
+        this.syncUnifiedProgress(this.embeddedCurrentTime)
+      }
+    },
+
+    async onEmbeddedAudioError() {
+      if (this.isDestroyed || this.isSwitchingTrack) return
+      const wasPlaying = this.embeddedPlaying
+      this.embeddedPlaying = false
+      this.loadingEmbeddedTrack = false
+
+      if (!this.hasRetriedEmbeddedError && this.embeddedTrackIndex >= 0) {
+        this.hasRetriedEmbeddedError = true
+        try {
+          const refreshed = await this.$store.dispatch('user/refreshToken')
+          if (refreshed && !this.isDestroyed) {
+            await this.seekEmbeddedToGlobalTime(this.embeddedCurrentTime, wasPlaying, true)
+          }
+        } catch (err) {
+          console.warn('[EpubReader] Token refresh failed on embedded audio error', err)
+        }
+      }
+    },
+
+    onScrubPreview(val) {
+      this.isScrubbing = true
+      const raw = Number(val) || 0
+      this.scrubPreviewTime = this.useChapterTrack ? this.timelineChapterStart + raw : raw
+    },
+
+    onScrubCommit(val) {
+      this.isScrubbing = false
+      const raw = Number(val) || 0
+      const targetTime = this.useChapterTrack ? this.timelineChapterStart + raw : raw
+      if (this.activeAudioSource === 'audiobook') {
+        this.seekAudiobook(targetTime)
+      } else if (this.activeAudioSource === 'embedded') {
+        this.seekEmbeddedToGlobalTime(targetTime, this.embeddedPlaying)
+      }
+    },
+
+    setPlaybackRate(rate) {
+      const clamped = Math.max(0.5, Math.min(3, Number(Number(rate).toFixed(2)) || 1))
+      if (this.activeAudioSource === 'audiobook') {
+        this.$store.dispatch('user/updateUserSettings', { playbackRate: clamped })
+        if (this.isStreamingThisItem) {
+          AbsAudioPlayer.setPlaybackSpeed({ value: clamped })
+        }
+        return
+      }
+      this.embeddedPlaybackRate = clamped
+      try {
+        localStorage.setItem('epub3PlaybackRate', String(clamped))
+      } catch (e) {}
+      if (this.$refs.epub3Audio) {
+        this.$refs.epub3Audio.playbackRate = clamped
+      }
+    },
+
+    nudgePlaybackSpeed(delta) {
+      this.setPlaybackRate((Number(this.currentPlaybackRate) || 1) + delta)
+    },
+
+    seekRelative(deltaSeconds) {
+      if (!this.overlaySync) return
+      if (this.activeAudioSource === 'embedded') {
+        const next = Math.max(0, Math.min(this.embeddedTotalDuration, this.embeddedCurrentTime + deltaSeconds))
+        this.seekEmbeddedToGlobalTime(next, this.embeddedPlaying)
+      } else if (this.activeAudioSource === 'audiobook') {
+        const next = Math.max(0, Math.min(this.audiobookTotalDuration || Infinity, (this.lastAudiobookTime || 0) + deltaSeconds))
+        this.seekAudiobook(next)
+      }
+    },
+
+    jumpToAudioChapter(chapter) {
+      if (!chapter || !this.overlaySync) return
+      this.showChapterPicker = false
+      if (this.activeAudioSource === 'audiobook') {
+        const targetTime = chapter.isAudiobookChapter
+          ? Math.max(0, Number(chapter.start) || 0)
+          : Math.max(0, (Number(chapter.start) || 0) - this.localAudioOffset)
+        this.seekAudiobook(targetTime)
+      } else if (this.activeAudioSource === 'embedded') {
+        const targetTime = Math.max(0, Number(chapter.start) || 0)
+        this.seekEmbeddedToGlobalTime(targetTime, true)
+      }
+    },
+
+    jumpNextChapter() {
+      if (!this.overlaySync || !this.audioChapters.length) return
+      const applyOffset = this.activeAudioSource === 'audiobook' && !this.audioChapters[0]?.isAudiobookChapter
+      const nextCh = this.overlaySync.getNextChapter(this.currentPlaybackTime, this.audioChapters, applyOffset)
+      if (nextCh) this.jumpToAudioChapter(nextCh)
+    },
+
+    jumpPrevChapter() {
+      if (!this.overlaySync || !this.audioChapters.length) return
+      const applyOffset = this.activeAudioSource === 'audiobook' && !this.audioChapters[0]?.isAudiobookChapter
+      const prevCh = this.overlaySync.getPrevChapter(this.currentPlaybackTime, this.audioChapters, applyOffset, 3)
+      if (prevCh) this.jumpToAudioChapter(prevCh)
+    },
+
+    jumpNextCue() {
+      if (!this.overlaySync) return
+      const nextCue = this.overlaySync.getNextCue(this.activeCue)
+      if (nextCue) this.seekToCue(nextCue)
+    },
+
+    jumpPrevCue() {
+      if (!this.overlaySync) return
+      const prevCue = this.overlaySync.getPrevCue(this.activeCue)
+      if (prevCue) this.seekToCue(prevCue)
+    },
+
+    seekToCue(cue) {
+      if (!cue || !this.overlaySync) return
+      const isAudiobook = this.activeAudioSource === 'audiobook'
+      const targetTime = this.overlaySync.getAudioTimeForCue(cue, isAudiobook)
+      this.highlightCue(cue, { scrollIfNeeded: true })
+
+      if (isAudiobook) {
+        this.seekAudiobook(targetTime)
+      } else if (this.activeAudioSource === 'embedded') {
+        this.seekEmbeddedToGlobalTime(targetTime, true)
+      }
+    },
+
+    nudgeOffset(delta) {
+      this.localAudioOffset = Number((Number(this.localAudioOffset || 0) + delta).toFixed(2))
+      this.offsetDirty = true
+      this.applyOffsetUpdate()
+    },
+
+    resetOffset() {
+      this.localAudioOffset = 0
+      this.offsetDirty = true
+      this.applyOffsetUpdate()
+    },
+
+    applyOffsetUpdate() {
+      if (this.overlaySync) {
+        this.overlaySync.setAudioOffset(this.localAudioOffset)
+        const cue = this.overlaySync.findCueAtTime(this.lastAudiobookTime, true)
+        if (cue) {
+          this.highlightCue(cue, { scrollIfNeeded: true })
+        }
+      }
+      if (!this.userCanUpdate && this.serverLibraryItemId) {
+        try {
+          localStorage.setItem(`epub3Offset-${this.serverLibraryItemId}`, String(this.localAudioOffset))
+        } catch (e) {}
+      }
+    },
+
+    async saveOffsetToServer() {
+      if (!this.serverLibraryItemId) return
+      try {
+        await this.$axios.$patch(`/api/items/${this.serverLibraryItemId}/epub3/sync`, {
+          audioOffset: this.localAudioOffset
+        })
+        this.offsetDirty = false
+        this.$toast.success(this.$strings.ToastEpub3SyncUpdateSuccess || 'Sync offset saved')
+      } catch (error) {
+        console.error('[EpubReader] Failed to save audio offset', error)
+        this.$toast.error(this.$strings.ToastEpub3SyncUpdateFailed || 'Failed to save sync offset')
+      }
+    },
+
+    startAudiobookPoll() {
+      this.stopAudiobookPoll()
+      const pollOnce = async () => {
+        if (this.isDestroyed || this.isPollingAudiobookTime || !this.overlaySync || this.activeAudioSource !== 'audiobook' || !this.isStreamingThisItem) return
+        this.isPollingAudiobookTime = true
+        try {
+          const data = await AbsAudioPlayer.getCurrentTime()
+          if (this.isDestroyed || this.isScrubbing) return
+          const currentTime = Number(data?.value)
+          if (!Number.isFinite(currentTime)) return
+          this.lastAudiobookTime = currentTime
+          if (!this.isAudiobookPlaying && this.activeCue) return
+          const cue = this.overlaySync.findCueAtTime(currentTime, true)
+          if (cue && cue.id !== this.activeCue?.id) {
+            this.highlightCue(cue, { scrollIfNeeded: true })
+          }
+        } catch (e) {
+          // Ignore transient bridge errors
+        } finally {
+          this.isPollingAudiobookTime = false
+        }
+      }
+      pollOnce()
+      this.audiobookPollTimer = setInterval(pollOnce, 180)
+    },
+
+    stopAudiobookPoll() {
+      if (this.audiobookPollTimer) {
+        clearInterval(this.audiobookPollTimer)
+        this.audiobookPollTimer = null
+      }
+    },
+
+    clearCurrentHighlight() {
+      if (this.highlightedEl) {
+        this.highlightedEl.classList.remove('abs-epub3-active')
+        const customClass = this.overlaySync?.activeClass
+        if (customClass && customClass !== 'abs-epub3-active') {
+          this.highlightedEl.classList.remove(customClass)
+        }
+        this.highlightedEl = null
+      }
+    },
+
+    findRenderedElementForCue(cue) {
+      if (!this.rendition || !cue?.fragmentId) return null
+      const targetHref = normalizeHref(cue.textHref)
+      const targetBase = targetHref.split('/').pop()
+      const contentsList = this.rendition.getContents() || []
+
+      for (const contents of contentsList) {
+        const doc = contents?.document
+        if (!doc) continue
+        const spineItem = this.book?.spine?.get?.(contents.sectionIndex)
+        const rawHref = spineItem?.href || contents.section?.href || ''
+        const sectionHref = normalizeHref(rawHref)
+        const sectionBase = sectionHref.split('/').pop()
+        const sameSection =
+          sectionHref &&
+          (sectionHref === targetHref ||
+            sectionHref.endsWith(`/${targetHref}`) ||
+            targetHref.endsWith(`/${sectionHref}`) ||
+            (targetBase && sectionBase === targetBase))
+        if (!sameSection) continue
+        const el = doc.getElementById(cue.fragmentId)
+        if (el) return { el, contents }
+      }
+
+      for (const contents of contentsList) {
+        const doc = contents?.document
+        if (!doc) continue
+        const el = doc.getElementById(cue.fragmentId)
+        if (el) return { el, contents }
+      }
+      return null
+    },
+
+    applyHighlightStylesheet(doc) {
+      if (!doc?.head) return
+      const styleId = 'abs-epub3-highlight-style'
+      let styleEl = doc.getElementById(styleId)
+      if (!this.spokenHighlightStyle) {
+        if (styleEl) styleEl.textContent = ''
+        return
+      }
+      if (!styleEl) {
+        styleEl = doc.createElement('style')
+        styleEl.id = styleId
+      }
+      doc.head.appendChild(styleEl)
+
+      const decls = Object.entries(this.spokenHighlightStyle)
+        .map(([prop, val]) => `${prop}: ${val};`)
+        .join(' ')
+      const selectors = ['.abs-epub3-active', '.abs-epub3-active *']
+      const customClass = this.overlaySync?.activeClass
+      if (customClass && customClass !== 'abs-epub3-active') {
+        selectors.push(`.${customClass}`, `.${customClass} *`)
+      }
+      styleEl.textContent = `${selectors.join(', ')} { ${decls} }`
+    },
+
+    isElementVisibleInViewport(el, contents) {
+      try {
+        const frameEl = contents?.window?.frameElement
+        const containerEl = this.$refs.viewer?.querySelector('.epub-container') || this.$refs.viewer
+        if (frameEl && containerEl) {
+          const elRect = el.getBoundingClientRect()
+          const frameRect = frameEl.getBoundingClientRect()
+          const containerRect = containerEl.getBoundingClientRect()
+
+          const absLeft = frameRect.left + elRect.left
+          const absRight = frameRect.left + elRect.right
+          const absTop = frameRect.top + elRect.top
+          const absBottom = frameRect.top + elRect.bottom
+
+          const horizVisible = absLeft >= containerRect.left - 4 && absRight <= containerRect.right + 4
+          const vertVisible = absBottom > containerRect.top && absTop < containerRect.bottom
+          return horizVisible && vertVisible
+        }
+
+        const loc = this.rendition?.currentLocation?.()
+        if (loc?.start?.cfi && loc?.end?.cfi && typeof contents?.cfiFromNode === 'function') {
+          const elCfi = contents.cfiFromNode(el)
+          if (elCfi) {
+            const cfiHelper = new ePub.CFI()
+            return cfiHelper.compare(elCfi, loc.start.cfi) >= 0 && cfiHelper.compare(elCfi, loc.end.cfi) <= 0
+          }
+        }
+        return true
+      } catch (e) {
+        return true
+      }
+    },
+
+    resolveSpineHrefForCue(cue) {
+      if (!cue?.textHref) return ''
+      const targetNorm = normalizeHref(cue.textHref)
+      const spineItems = this.book?.spine?.spineItems || []
+      const match = spineItems.find((item) => {
+        const norm = normalizeHref(item.href)
+        return norm === targetNorm || norm.endsWith(`/${targetNorm}`) || targetNorm.endsWith(`/${norm}`)
+      })
+      return match ? match.href : cue.textHref
+    },
+
+    highlightCue(cue, { scrollIfNeeded = true } = {}) {
+      if (!cue || this.isDestroyed) return
+      this.activeCue = cue
+      this.clearCurrentHighlight()
+
+      const found = this.findRenderedElementForCue(cue)
+      if (found) {
+        const { el, contents } = found
+        if (this.highlightSpokenEnabled) {
+          this.applyHighlightStylesheet(el.ownerDocument)
+          el.classList.add('abs-epub3-active')
+          const customClass = this.overlaySync?.activeClass
+          if (customClass && customClass !== 'abs-epub3-active') {
+            el.classList.add(customClass)
+          }
+          this.highlightedEl = el
+        }
+
+        if (scrollIfNeeded && this.autoFollow && !this.isElementVisibleInViewport(el, contents)) {
+          this.navigateToCue(cue, contents, el)
+        }
+      } else if (scrollIfNeeded && this.autoFollow) {
+        this.navigateToCue(cue)
+      }
+    },
+
+    async navigateToCue(cue, contents = null, el = null) {
+      if (!this.rendition || !cue || this.isDestroyed) return
+      if (this.isNavigatingToCue) {
+        this.pendingNavCue = cue
+        return
+      }
+      this.isNavigatingToCue = true
+      try {
+        if (contents && el && typeof contents.cfiFromNode === 'function') {
+          const cfi = contents.cfiFromNode(el)
+          if (cfi) {
+            await this.rendition.display(cfi)
+            return
+          }
+        }
+        const exactHref = this.resolveSpineHrefForCue(cue)
+        const target = cue.fragmentId ? `${exactHref}#${cue.fragmentId}` : exactHref
+        await this.rendition.display(target)
+      } catch (error) {
+        console.warn('[EpubReader] navigateToCue failed', error)
+      } finally {
+        this.isNavigatingToCue = false
+        if (this.isDestroyed) return
+
+        const nextPending = this.pendingNavCue
+        this.pendingNavCue = null
+        if (nextPending && nextPending.id !== cue.id) {
+          this.highlightCue(nextPending, { scrollIfNeeded: true })
+        } else if (this.activeCue && this.activeCue.id === cue.id) {
+          this.highlightCue(cue, { scrollIfNeeded: false })
+        }
+      }
+    },
+
+    findCueForTargetInSection(targetNode, sectionHref, doc) {
+      if (!this.overlaySync || !this.overlaySync.hasCues || !targetNode) return null
+      if (targetNode.closest && targetNode.closest('a[href]')) return null
+      let node = targetNode
+      while (node && node !== doc?.body) {
+        if (node.id) {
+          const cue = this.overlaySync.findCueByFragment(sectionHref, node.id)
+          if (cue) return cue
+        }
+        node = node.parentElement
+      }
+      return null
+    },
+
+    findCueForTouchTarget(targetNode) {
+      if (!this.overlaySync || !this.overlaySync.hasCues || !targetNode) return null
+      const doc = targetNode.ownerDocument
+      const contentsList = this.rendition?.getContents?.() || []
+      const matchContents = contentsList.find((c) => c?.document === doc)
+      const spineItem = matchContents ? this.book?.spine?.get?.(matchContents.sectionIndex) : null
+      const sectionHref = spineItem?.href || matchContents?.section?.href || ''
+      return this.findCueForTargetInSection(targetNode, sectionHref, doc)
+    },
+
+    attachIframeClickHandler(section, view) {
+      const doc = view?.document
+      if (!doc || this.iframeClickHandlers.has(view)) return
+
+      const handler = (event) => {
+        if (this.showChapterPicker || this.showSpeedMenu || this.showOffsetMenu) {
+          this.closePopovers()
+        }
+        if (!this.overlaySync || !this.overlaySync.hasCues) return
+        if (event.target?.closest?.('a[href]')) return
+        const selection = view.window?.getSelection?.()
+        if (selection && selection.toString().trim().length > 0) return
+
+        this.pendingSelection = null
+
+        const cue = this.findCueForTargetInSection(event.target, section.href, doc)
+        if (cue) {
+          this.seekToCue(cue)
+        }
+      }
+
+      doc.addEventListener('click', handler)
+      this.iframeClickHandlers.set(view, { doc, handler })
+    },
+
+    detachIframeClickHandler(view) {
+      const entry = this.iframeClickHandlers.get(view)
+      if (!entry) return
+      try {
+        entry.doc.removeEventListener('click', entry.handler)
+      } catch (e) {}
+      this.iframeClickHandlers.delete(view)
+    },
+
+    syncUnifiedProgress(currentTime, { isFinished = false } = {}) {
+      if (!this.keepProgress || !this.overlaySync || this.isDestroyed) return
+      const duration = this.overlaySync.totalDuration || 0
+      const progress = isFinished ? 1 : this.overlaySync.getProgressForTime(currentTime)
+      const payload = {
+        currentTime: Number(currentTime) || 0
+      }
+      if (duration > 0) {
+        payload.duration = duration
+        payload.progress = progress
+      }
+      if (isFinished) {
+        payload.isFinished = true
+      }
+      const cfi = this.rendition?.location?.start?.cfi
+      if (cfi) {
+        payload.ebookLocation = cfi
+      }
+      const ebookPct = this.rendition?.location?.end?.percentage
+      if (ebookPct) {
+        payload.ebookProgress = ebookPct
+      } else if (progress > 0) {
+        payload.ebookProgress = progress
+      }
+      this.updateProgress(payload)
+    },
+
+    // =====================================================
+    // Progress & Location Storage
+    // =====================================================
+
     /**
      * @param {object} payload
      * @param {string} payload.ebookLocation - CFI of the current location
@@ -322,21 +1847,18 @@ export default {
 
       return locationsObject.locations
     },
-    /** @param {string} location - CFI of the new location */
+    /** @param {object} location */
     relocated(location) {
       console.log(`[EpubReader] relocated ${location.start.cfi}`)
-      if (this.inittingDisplay) {
-        console.log(`[EpubReader] relocated but initting display ${location.start.cfi}`)
+      if (this.inittingDisplay || this.isNavigatingToCue) {
         return
       }
       this.currentLocationNum = location.start.location
 
       if (this.currentLocationCfi === location.start.cfi) {
-        console.log(`[EpubReader] location already saved`, location.start.cfi)
         return
       }
 
-      console.log(`[EpubReader] Saving new location ${location.start.cfi}`)
       this.currentLocationCfi = location.start.cfi
 
       if (location.end.percentage) {
@@ -351,6 +1873,11 @@ export default {
         })
       }
     },
+
+    // =====================================================
+    // EPUB Initialization
+    // =====================================================
+
     initEpub() {
       this.progress = Math.round((this.userItemProgress?.ebookProgress || 0) * 100)
 
@@ -405,7 +1932,7 @@ export default {
       /** @type {ePub.Book} */
       reader.book = new ePub(reader.loadUrl, {
         width: window.innerWidth,
-        height: window.innerHeight - this.readerHeightOffset,
+        height: Math.max(200, window.innerHeight - this.readerHeightOffset),
         openAs: 'epub',
         requestMethod: this.isLocal ? null : customRequest
       })
@@ -413,86 +1940,130 @@ export default {
       /** @type {ePub.Rendition} */
       reader.rendition = reader.book.renderTo('viewer', {
         width: window.innerWidth,
-        height: window.innerHeight - this.readerHeightOffset,
+        height: Math.max(200, window.innerHeight - this.readerHeightOffset),
         snap: true,
         manager: 'continuous',
         flow: 'paginated'
       })
 
-      reader.book.ready.then(() => {
-        if (isStale()) return
-        console.log('%c [EpubReader] Book ready', 'color:cyan;')
+      reader.book.ready
+        .then(() => {
+          if (isStale()) return
+          console.log('%c [EpubReader] Book ready', 'color:cyan;')
 
-        let displayCfi = reader.book.locations.start
-        if (this.savedEbookLocation && reader.book.spine.get(this.savedEbookLocation)) {
-          displayCfi = this.savedEbookLocation
-        }
-
-        reader.rendition.on('displayed', async () => {
-          console.log('%c [EpubReader] Rendition displayed', 'color:blue;')
-
-          // Overriding the needsSnap function in epubjs `snap.js` to fix a bug with scrollLeft being a decimal
-          reader.rendition.manager.snapper.needsSnap = function () {
-            let left = Math.round(this.scrollLeft)
-            let snapWidth = this.layout.pageWidth * this.layout.divisor
-            return left % snapWidth !== 0
+          let displayCfi = reader.book.locations.start
+          if (this.savedEbookLocation && reader.book.spine.get(this.savedEbookLocation)) {
+            displayCfi = this.savedEbookLocation
           }
-        })
 
-        reader.rendition.on('rendered', (section, view) => {
-          if (!isStale()) this.isLoadingBook = false
-          this.applyTheme()
-          console.log('%c [EpubReader] Rendition rendered', 'color:red;', section, view)
-        })
+          reader.rendition.on('displayed', async () => {
+            console.log('%c [EpubReader] Rendition displayed', 'color:blue;')
 
-        // set up event listeners
-        reader.rendition.on('relocated', reader.relocated)
+            // Overriding the needsSnap function in epubjs `snap.js` to fix a bug with scrollLeft being a decimal
+            if (reader.rendition?.manager?.snapper) {
+              reader.rendition.manager.snapper.needsSnap = function () {
+                let left = Math.round(this.scrollLeft)
+                let snapWidth = this.layout.pageWidth * this.layout.divisor
+                return left % snapWidth !== 0
+              }
+            }
+          })
 
-        reader.rendition.on('displayError', (err) => {
-          console.log('[EpubReader] Display error', err)
-        })
+          reader.rendition.on('rendered', (section, view) => {
+            if (isStale()) return
+            this.isLoadingBook = false
+            this.applyTheme()
+            this.attachIframeClickHandler(section, view)
+            if (this.activeCue) {
+              this.highlightCue(this.activeCue, { scrollIfNeeded: false })
+            }
+          })
 
-        reader.rendition.on('touchstart', (event) => {
-          this.$emit('touchstart', event)
-        })
-        reader.rendition.on('touchend', (event) => {
-          this.$emit('touchend', event)
-        })
+          reader.rendition.on('removed', (section, view) => {
+            this.detachIframeClickHandler(view)
+          })
 
-        // load ebook cfi locations
-        const savedLocations = this.loadLocations()
-        if (savedLocations) {
-          reader.book.locations.load(savedLocations)
-          this.totalLocations = reader.book.locations.length()
-        } else {
-          reader.book.locations.generate(100).then(() => {
+          reader.rendition.on('selected', (cfiRange, contents) => {
+            this.onTextSelected(cfiRange, contents)
+          })
+
+          // set up event listeners
+          reader.rendition.on('relocated', reader.relocated)
+
+          reader.rendition.on('displayError', (err) => {
+            console.log('[EpubReader] Display error', err)
+          })
+
+          reader.rendition.on('touchstart', (event) => {
+            if (event?.touches?.[0]) {
+              this.iframeTouchStart = {
+                x: event.touches[0].screenX,
+                y: event.touches[0].screenY
+              }
+            }
+            this.$emit('touchstart', event)
+          })
+          reader.rendition.on('touchend', (event) => {
+            // If tapping directly on a SMIL cue while Read-Along is active, let click-to-seek handle it without toggling Reader's top toolbar
+            if (this.hasReadAlongBar && event?.changedTouches?.[0] && this.iframeTouchStart) {
+              const dx = Math.abs(event.changedTouches[0].screenX - this.iframeTouchStart.x)
+              const dy = Math.abs(event.changedTouches[0].screenY - this.iframeTouchStart.y)
+              const dist = Math.sqrt(dx * dx + dy * dy)
+              if (dist < 30 && this.findCueForTouchTarget(event.target)) {
+                const win = event.target?.ownerDocument?.defaultView
+                const sel = win?.getSelection?.()
+                if (!sel || !sel.toString().trim()) {
+                  return
+                }
+              }
+            }
+            this.$emit('touchend', event)
+          })
+
+          // load ebook cfi locations
+          const savedLocations = this.loadLocations()
+          if (savedLocations) {
+            reader.book.locations.load(savedLocations)
             this.totalLocations = reader.book.locations.length()
-            this.currentLocationNum = reader.rendition.currentLocation()?.start.location || 0
-            this.checkSaveLocations(reader.book.locations.save())
-          })
-        }
+          } else {
+            reader.book.locations.generate(100).then(() => {
+              if (isStale()) return
+              this.totalLocations = reader.book.locations.length()
+              this.currentLocationNum = reader.rendition.currentLocation()?.start.location || 0
+              this.checkSaveLocations(reader.book.locations.save())
+            })
+          }
 
-        // TODO: To get the correct page need to render twice. On book ready and after first display. Figure out why
-        console.log(`[EpubReader] Displaying cfi ${displayCfi}`)
-        this.currentLocationCfi = displayCfi
-        reader.rendition.display(displayCfi).then(() => {
-          reader.rendition.display(displayCfi).then(() => {
-            this.inittingDisplay = false
-            if (!isStale()) this.isLoadingBook = false
-          })
-        }).catch((error) => {
-          console.error('[EpubReader] Failed to display book', error)
+          // Load passage highlights & EPUB3 Read-Along manifest
+          this.loadUserHighlights()
+          this.loadEpub3Manifest()
+
+          // TODO: To get the correct page need to render twice. On book ready and after first display. Figure out why
+          console.log(`[EpubReader] Displaying cfi ${displayCfi}`)
+          this.currentLocationCfi = displayCfi
+          reader.rendition
+            .display(displayCfi)
+            .then(() => {
+              reader.rendition.display(displayCfi).then(() => {
+                this.inittingDisplay = false
+                if (!isStale()) this.isLoadingBook = false
+              })
+            })
+            .catch((error) => {
+              console.error('[EpubReader] Failed to display book', error)
+              setLoadError(error)
+            })
+        })
+        .catch((error) => {
+          console.error('[EpubReader] Failed to open book', error)
           setLoadError(error)
         })
-      }).catch((error) => {
-        console.error('[EpubReader] Failed to open book', error)
-        setLoadError(error)
-      })
     },
     applyTheme() {
       if (!this.rendition) return
       this.rendition.getContents().forEach((c) => {
         c.addStylesheetRules(this.themeRules)
+        this.applyHighlightStylesheet(c.document)
       })
     },
     async screenOrientationChange() {
@@ -515,12 +2086,20 @@ export default {
       this.isRefreshingUI = false
     },
     refreshUI() {
+      this.readAlongBarHeight = this.$refs.readAlongBar?.offsetHeight || 0
       if (this.rendition?.resize) {
-        this.rendition.resize(window.innerWidth, window.innerHeight - this.readerHeightOffset)
+        this.rendition.resize(window.innerWidth, Math.max(200, window.innerHeight - this.readerHeightOffset))
       }
     }
   },
   mounted() {
+    try {
+      const savedRate = Number(localStorage.getItem('epub3PlaybackRate'))
+      if (Number.isFinite(savedRate) && savedRate >= 0.5 && savedRate <= 3) {
+        this.embeddedPlaybackRate = Number(savedRate.toFixed(2))
+      }
+    } catch (e) {}
+
     this.initEpub()
 
     if (screen.orientation) {
@@ -533,6 +2112,35 @@ export default {
   },
   beforeDestroy() {
     this.isDestroyed = true
+    this.embeddedSeekSeq++
+    this.stopAudiobookPoll()
+    this.clearCurrentHighlight()
+
+    if (this.$refs.epub3Audio) {
+      try {
+        this.$refs.epub3Audio.pause()
+        this.$refs.epub3Audio.removeAttribute('src')
+        this.$refs.epub3Audio.load()
+      } catch (e) {}
+    }
+
+    if (this.activeAudioSource === 'embedded' && this.hasPlayedEmbedded && this.embeddedCurrentTime > 0 && this.keepProgress) {
+      const duration = this.overlaySync?.totalDuration || 0
+      const progress = this.overlaySync?.getProgressForTime(this.embeddedCurrentTime) || 0
+      const payload = {
+        currentTime: Number(this.embeddedCurrentTime) || 0,
+        ...(duration > 0 ? { duration, progress } : {}),
+        ...(this.rendition?.location?.start?.cfi ? { ebookLocation: this.rendition.location.start.cfi } : {})
+      }
+      if (this.serverLibraryItemId) {
+        this.$nativeHttp.patch(`/api/me/progress/${this.serverLibraryItemId}`, payload).catch(() => {})
+      }
+    }
+
+    for (const view of Array.from(this.iframeClickHandlers.keys())) {
+      this.detachIframeClickHandler(view)
+    }
+
     this.book?.destroy()
 
     if (screen.orientation) {

@@ -22,20 +22,29 @@
     </div>
 
     <!-- ereader -->
-    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @hook:mounted="readerMounted" />
+    <component v-if="readerComponentName" ref="readerComponent" :is="readerComponentName" :url="ebookUrl" :library-item="selectedLibraryItem" :is-local="isLocal" :keep-progress="keepProgress" :showing-toolbar="showingToolbar" @touchstart="touchstart" @touchend="touchend" @loaded="readerLoaded" @highlights-updated="onHighlightsUpdated" @hook:mounted="readerMounted" />
 
-    <!-- table of contents modal -->
+    <!-- table of contents & highlights modal -->
     <modals-fullscreen-modal v-model="showTOCModal" :theme="ereaderTheme">
-      <div class="flex items-end justify-between h-20 px-4 pb-2">
-        <h1 class="text-lg">{{ $strings.HeaderTableOfContents }}</h1>
-        <button class="flex" @click.stop="showTOCModal = false">
+      <div class="flex items-end justify-between h-20 px-4 pb-2 border-b border-border/40">
+        <div v-if="isEpub" class="flex items-center gap-4">
+          <button type="button" class="text-base font-semibold pb-1 border-b-2 transition-opacity" :class="tocTab === 'toc' ? 'border-accent opacity-100' : 'border-transparent opacity-60'" @click.stop="tocTab = 'toc'">
+            {{ $strings.HeaderTableOfContents }}
+          </button>
+          <button type="button" class="text-base font-semibold pb-1 border-b-2 transition-opacity flex items-center gap-1.5" :class="tocTab === 'highlights' ? 'border-accent opacity-100' : 'border-transparent opacity-60'" @click.stop="tocTab = 'highlights'">
+            <span>{{ $strings.LabelEpub3Highlights || 'Highlights' }}</span>
+            <span v-if="highlights.length" class="text-xs px-1.5 py-0.5 rounded-full bg-fg/15 leading-none">{{ highlights.length }}</span>
+          </button>
+        </div>
+        <h1 v-else class="text-lg">{{ $strings.HeaderTableOfContents }}</h1>
+        <button class="flex pb-1" @click.stop="showTOCModal = false">
           <span class="material-symbols">close</span>
         </button>
       </div>
 
       <!-- chapters list -->
-      <div class="w-full overflow-y-auto overflow-x-hidden h-full max-h-[calc(100vh-85px)]">
-        <div class="w-full h-full px-4">
+      <div v-if="!isEpub || tocTab === 'toc'" class="w-full overflow-y-auto overflow-x-hidden h-full max-h-[calc(100vh-85px)]">
+        <div class="w-full h-full px-4 py-2">
           <ul>
             <li v-for="chapter in chapters" :key="chapter.id" class="py-1">
               <a :href="chapter.href" class="opacity-80 hover:opacity-100" @click.prevent="goToChapter(chapter.href)">{{ chapter.label }}</a>
@@ -49,6 +58,28 @@
           <div v-if="!chapters.length" class="flex h-full items-center justify-center">
             <p class="text-xl">{{ $strings.MessageNoChapters }}</p>
           </div>
+        </div>
+      </div>
+
+      <!-- highlights list -->
+      <div v-else class="w-full overflow-y-auto overflow-x-hidden h-full max-h-[calc(100vh-85px)]">
+        <div class="w-full h-full px-4 py-3">
+          <div v-if="!highlights.length" class="flex h-full items-center justify-center text-center px-6">
+            <p class="text-base opacity-70">{{ $strings.LabelEpub3NoHighlights || 'No highlights yet. Select text in the book to highlight.' }}</p>
+          </div>
+          <ul v-else class="space-y-2.5 pb-6">
+            <li v-for="hl in highlights" :key="hl.id" class="p-3 rounded-lg border border-border/60 bg-primary/40">
+              <div class="flex items-start justify-between gap-2">
+                <button type="button" class="text-left text-sm flex-1 opacity-90 active:opacity-100" @click.stop="goToHighlight(hl)">
+                  <span class="inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle" :style="{ backgroundColor: highlightSwatchColor(hl.color) }"></span>
+                  <span>"{{ hl.text }}"</span>
+                </button>
+                <button type="button" aria-label="Remove highlight" class="p-1 opacity-60 active:opacity-100 text-error shrink-0" @click.stop="removeHighlight(hl.id)">
+                  <span class="material-symbols text-lg">delete</span>
+                </button>
+              </div>
+            </li>
+          </ul>
         </div>
       </div>
     </modals-fullscreen-modal>
@@ -118,6 +149,51 @@
               </div>
               <ui-toggle-btns v-model="ereaderSettings.keepScreenAwake" name="keep-awake" :items="onOffToggleButtonItems" @input="settingsUpdated" />
             </div>
+
+            <!-- EPUB3 Read-Along Settings -->
+            <template v-if="isEpub">
+              <div class="border-t border-border/50 pt-5 mt-2 mb-5">
+                <p class="text-xs font-semibold uppercase tracking-wider opacity-60 mb-4">{{ $strings.LabelEpub3ReadAlong || 'Read-Along' }}</p>
+                <div class="flex items-center mb-5">
+                  <div class="w-32 shrink-0 pr-2">
+                    <p class="text-sm">{{ $strings.LabelEpub3HighlightSpoken || 'Highlight Spoken' }}</p>
+                  </div>
+                  <ui-toggle-btns v-model="ereaderSettings.readAlongHighlight" name="read-along-highlight" :items="onOffToggleButtonItems" @input="settingsUpdated" />
+                </div>
+                <div v-if="ereaderSettings.readAlongHighlight" class="flex items-start mb-5">
+                  <div class="w-32 shrink-0 pr-2 pt-1">
+                    <p class="text-sm">{{ $strings.LabelEpub3HighlightColor || 'Highlight Color' }}</p>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5 flex-1">
+                    <button
+                      v-for="item in highlightColorItems"
+                      :key="item.value"
+                      type="button"
+                      class="px-2.5 py-1 rounded text-xs border transition-colors"
+                      :class="ereaderSettings.readAlongHighlightColor === item.value ? 'bg-accent border-accent text-primary font-semibold' : 'bg-bg-toggle border-border text-fg/80'"
+                      @click.stop="selectHighlightColor(item.value)"
+                    >
+                      {{ item.text }}
+                    </button>
+                  </div>
+                </div>
+                <div class="flex items-center mb-5">
+                  <div class="w-32 shrink-0 pr-2">
+                    <p class="text-sm">{{ $strings.LabelChapterTrack || 'Chapter Track' }}</p>
+                  </div>
+                  <ui-toggle-btns v-model="ereaderSettings.readAlongChapterTrack" name="read-along-chapter-track" :items="onOffToggleButtonItems" @input="settingsUpdated" />
+                </div>
+                <div class="flex items-start mb-6">
+                  <div class="w-32 shrink-0 pr-2 pt-2">
+                    <p class="text-sm">{{ $strings.LabelEpub3SpeedPresets || 'Speed Presets' }}</p>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <ui-text-input v-model="ereaderSettings.readAlongSpeedPresets" :autofocus="false" placeholder="1, 1.2, 1.25, 1.5" class="w-full text-sm" @input="settingsUpdated" />
+                    <p class="text-xs opacity-60 mt-1">{{ $strings.LabelEpub3SpeedPresetsHelp || 'Comma-separated speeds (e.g. 1, 1.2, 1.25, 1.5)' }}</p>
+                  </div>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
       </div>
@@ -144,6 +220,8 @@ export default {
       showSettingsModal: false,
       comicHasMetadata: false,
       chapters: [],
+      highlights: [],
+      tocTab: 'toc',
       isInittingWatchVolume: false,
       ereaderSettings: {
         theme: 'dark',
@@ -154,7 +232,11 @@ export default {
         textStroke: 0,
         navigateWithVolume: 'enabled',
         navigateWithVolumeWhilePlaying: false,
-        keepScreenAwake: false
+        keepScreenAwake: false,
+        readAlongHighlight: true,
+        readAlongHighlightColor: 'yellow',
+        readAlongChapterTrack: false,
+        readAlongSpeedPresets: '1, 1.2, 1.25, 1.5'
       }
     }
   },
@@ -163,6 +245,8 @@ export default {
       handler(newVal) {
         if (newVal) {
           this.comicHasMetadata = false
+          this.highlights = []
+          this.tocTab = 'toc'
           this.registerListeners()
           this.hideToolbar()
         } else {
@@ -274,6 +358,15 @@ export default {
         }
       ]
     },
+    highlightColorItems() {
+      return [
+        { text: 'Yellow', value: 'yellow' },
+        { text: 'Blue', value: 'blue' },
+        { text: 'Green', value: 'green' },
+        { text: 'Orange', value: 'orange' },
+        { text: 'Underline', value: 'underline' }
+      ]
+    },
     readerComponentName() {
       if (this.ebookType === 'epub') return 'readers-epub-reader'
       else if (this.ebookType === 'mobi') return 'readers-mobi-reader'
@@ -371,9 +464,32 @@ export default {
       this.initWatchVolume()
       this.initKeepScreenAwake()
     },
+    selectHighlightColor(color) {
+      this.ereaderSettings.readAlongHighlightColor = color
+      this.settingsUpdated()
+    },
     goToChapter(href) {
       this.showTOCModal = false
       this.$refs.readerComponent?.goToChapter(href)
+    },
+    goToHighlight(hl) {
+      this.showTOCModal = false
+      this.$refs.readerComponent?.goToChapter?.(hl.cfiRange)
+    },
+    removeHighlight(id) {
+      this.$refs.readerComponent?.removeUserHighlight?.(id)
+    },
+    onHighlightsUpdated(list) {
+      this.highlights = Array.isArray(list) ? list : []
+    },
+    highlightSwatchColor(color) {
+      const map = {
+        yellow: '#facc15',
+        blue: '#38bdf8',
+        green: '#4ade80',
+        orange: '#fb923c'
+      }
+      return map[color] || '#facc15'
     },
     readerMounted() {
       if (this.isEpub) {
@@ -394,6 +510,11 @@ export default {
         this.$refs.readerComponent?.clickShowPageMenu?.()
       } else {
         this.chapters = this.$refs.readerComponent?.chapters || []
+        if (this.isEpub && Array.isArray(this.$refs.readerComponent?.userHighlights)) {
+          this.highlights = this.$refs.readerComponent.userHighlights
+        } else if (!this.isEpub) {
+          this.tocTab = 'toc'
+        }
         this.showTOCModal = true
       }
     },
@@ -489,6 +610,8 @@ export default {
             }
           }
           this.settingsUpdated()
+        } else {
+          this.$refs.readerComponent?.updateSettings?.(this.ereaderSettings)
         }
       } catch (error) {
         console.error('Failed to load ereader settings', error)

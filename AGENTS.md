@@ -4,38 +4,33 @@
 - **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-app.git`
 - **App version / stack:** `0.14.2-beta` — Nuxt `^2.15.7` (static SPA), Capacitor `^7.0.0`, Tailwind `^3.4.1`, `epubjs` `0.3.88`, Android Kotlin/Java (Gradle 8.11.1, AGP 8.8.2, `compileSdk = 36`).
 - **Sibling repo:** Server fork at `c:\Users\kevin\audiobookshelf` (`donkevlar/audiobookshelf`, `v2.38.0+epub3.x`).
-- **Active branch:** `fork-compat` (branched off `master` @ `46fe8334`). **Do not push** unless explicitly asked.
+- **Active branch:** `master` (forked off upstream `46fe8334`). **Do not push** unless explicitly asked.
 - **Git identity:** Configured locally in repo as `donkevlar <donkevlar@users.noreply.github.com>`.
 - **Backward compatibility requirement:** The app MUST continue to work cleanly with vanilla upstream Audiobookshelf servers as well as `donkevlar/audiobookshelf` (`2.38.0+epub3.x`).
 
-## 2. Completed Fork Work (Phase 1 on `fork-compat`)
-1. **SemVer `+build` / `-prerelease` version parsing:**
+## 2. Completed Fork Work (Phases 1–3 on `fork-compat`)
+1. **SemVer `+build` / `-prerelease` version parsing (Phase 1):**
    - `plugins/init.client.js` (`parseVersionCore`, `isValidVersion`)
    - `android/app/src/main/java/com/audiobookshelf/app/device/DeviceManager.kt` (`parseVersionCore`, `isServerVersionGreaterThanOrEqualTo`)
-   - Strips leading `v`, `+epub3.x`, and `-beta.x` so `2.38.0+epub3.5` compares as `[2, 38, 0]`.
-2. **Android Auto shelf safety:**
+   - Strips leading `v`, `+epub3.x`, and `-beta.x` so `2.38.0+epub3.6` compares as `[2, 38, 0]`.
+2. **Android Auto shelf safety (Phase 1):**
    - `android/.../data/DataClasses.kt`: `LibraryShelfType` uses `defaultImpl = LibraryShelfUnknownEntity::class` so unknown shelf types (e.g. `collections`) never crash Jackson.
    - `android/.../server/ApiHandler.kt`: `getLibraryPersonalized` wraps per-shelf deserialization in `try/catch`.
-3. **Home Customizer polish:**
-   - `components/bookshelf/Shelf.vue`: Classic bookshelf placard (`!altViewEnabled`) truncates long custom shelf labels cleanly (`min-w-36 max-w-[calc(100%-2rem)]`, `truncate`).
-   - `plugins/server.js` + `pages/bookshelf/index.vue`: Listens to `library_updated` on Socket.IO and refetches shelves for the active library.
-   - Note: `pages/bookshelf/index.vue` (`getShelfLabel`) already falls back to `shelf.label` when `labelStringKey` is `null`.
-4. **Linked EPUB3 reading & listener leak fix:**
-   - `components/readers/Reader.vue`: Prefers linked EPUB3 (`libraryItem.epub3File || libraryItem.hasEpub3`) over `media.ebookFile` when online and opens `/api/items/:id/epub3`. Also fixed `unregisterListeners()` (`$on` -> `$off` on `close-ebook`).
-   - `pages/item/_id/index.vue`: Shows **Read** button for linked EPUB3s (`hasLinkedEpub3`), prefers linked EPUB3 when online, and keeps download prompt tied to `ebookFile` until Phase 4 offline downloads.
-   - `components/cards/LazyBookCard.vue` & `LazyListBookCard.vue`: `hasEbook` checks `media.ebookFile || media.ebookFormat || _libraryItem.hasEpub3`; fixed broken `showEReader` commit to `showReader`.
-5. **Fast remote EPUB loading (`?lite=1`) + download progress overlay:**
-   - `components/readers/EpubReader.vue` + `strings/en-us.json`: Appends `?lite=1` **only** for remote `/api/items/...` URLs (never for local downloaded files), tracks `onDownloadProgress`, shows themed progress overlay (`MB / MB %`) with Retry button, and guards against stale async callbacks after destroy/retry.
+3. **Home Customizer & All Collections shelf (Phases 1–2):**
+   - `components/bookshelf/Shelf.vue`: Classic bookshelf placard truncates long custom labels; renders `type === 'collections'` via `<cards-lazy-collection-card>`.
+   - `components/cards/LazyCollectionCard.vue`: Added `collectionMount` prop & watcher.
+   - `plugins/server.js` + `pages/bookshelf/index.vue`: Listens to `library_updated` on Socket.IO to refresh shelves live, and requests `include=rssfeed,numEpisodesIncomplete,collections`.
+4. **Server Branding module (Phase 2):**
+   - `tailwind.config.js` + `assets/tailwind.css`: `--color-accent` CSS var (`rgb(var(--color-accent) / <alpha-value>)`, default `26 214 145`).
+   - `plugins/branding.js` (registered in `nuxt.config.js`): All 6 presets + custom palette converted to RGB triplets, theme-aware (`dark` applies full surface palette; `black`/`light` applies accent only), `MutationObserver` on `data-theme`, Capacitor `serverAddress` prefixing for relative `logoUrl`, clean reset on disconnect/vanilla servers.
+   - Wired into `store/index.js`, `plugins/server.js` (`server_settings_updated`), `layouts/default.vue`, `pages/connect.vue`, `components/connection/ServerConnectForm.vue`, and `components/app/Appbar.vue`.
+5. **Linked EPUB3 reading, `?lite=1` fast loading & Read-Along Streaming MVP (Phases 1 & 3):**
+   - `utils/Epub3OverlaySync.js`: SMIL cue binary search & sync engine.
+   - `components/readers/Reader.vue`: Prefers linked EPUB3 (`/api/items/:id/epub3`) when online; fixed `$off` listener leak; added Read-Along settings (`readAlongHighlight`, `readAlongHighlightColor`, `readAlongChapterTrack`, `readAlongSpeedPresets`) and TOC **Highlights** tab.
+   - `components/readers/EpubReader.vue`: `?lite=1` remote loading + download progress overlay with retry; manifest fetch (`/api/items/:id/epub3/manifest`); **audiobook mode** via native `AbsAudioPlayer` (`180ms` `getCurrentTime()` poll, seek, speed, sync offset); **embedded mode** via HTML5 `<audio>` with multi-track playback & token refresh retry; touch-safe (`@touchstart.stop @touchend.stop`) Read-Along bar, Chapter Picker, Speed Menu, spoken-text highlighting, auto-follow, and passage highlights.
+   - `pages/item/_id/index.vue`, `LazyBookCard.vue`, `LazyListBookCard.vue`: Expose linked EPUB3 Read button and card state.
 
 ## 3. Remaining Implementation Roadmap
-- **Phase 2 — Branding & Home Customizer Full Parity:**
-  - `All Collections` shelf: add `collectionMount` prop/watcher to `components/cards/LazyCollectionCard.vue`, add `type === 'collections'` branch in `components/bookshelf/Shelf.vue`, pass `include=rssfeed,numEpisodesIncomplete,collections` in `pages/bookshelf/index.vue`, add `LabelCollections` to `strings/en-us.json`.
-  - Branding module: change `accent` in `tailwind.config.js` from `#1ad691` to `rgb(var(--color-accent) / <alpha-value>)` and define `--color-accent: 26 214 145;` in `assets/tailwind.css`; create `plugins/branding.js`; wire into `ServerConnectForm.vue` (`/status` `branding`), `pages/connect.vue`, `components/app/Appbar.vue`, `layouts/default.vue`, `store/index.js`, and `plugins/server.js` (`server_settings_updated`).
-- **Phase 3 — EPUB3 Read-Along Reader (Streaming MVP):**
-  - Port `Epub3OverlaySync.js` from `c:\Users\kevin\audiobookshelf\client\players\Epub3OverlaySync.js`.
-  - Fetch `/api/items/:id/epub3/manifest?source=linked|ebook` in `EpubReader.vue`.
-  - Build Read-Along bar (timeline + chapter ticks, chapter picker, speed presets + `±0.05x`, Chapter Track, spoken-text highlighting, auto-follow, passage highlights + TOC tab) and extend `Reader.vue` settings modal.
-  - Wire `audiobook` mode to native `AbsAudioPlayer` (poll `getCurrentTime()` every ~150–200ms while playing, `seek`, `play-item`/`pause-item`, coordinate with mini-player height) and `embedded` mode to HTML5 `<audio>` streaming `/api/items/:id/epub3/audio/:trackIndex?token=...` with token refresh on 401.
 - **Phase 4 — Offline EPUB3 Downloads & Native Background Embedded Audio:**
   - Add `epub3File`/`hasEpub3` to `LibraryItem.kt` / `LocalLibraryItem.kt` (`FolderScanner.kt`).
   - Update `AbsDownloader.kt` to download linked `epub3File` from `/api/items/:id/epub3` (**full file, NO `?lite=1`** — linked EPUB3 is not in `libraryFiles`).
