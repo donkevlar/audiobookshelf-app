@@ -58,6 +58,12 @@
       </div>
     </div>
 
+    <!-- Read-Along EPUB3 badge -->
+    <div v-if="hasReadAlong && !collapsedSeries && !isPodcast" class="absolute bottom-1.5 left-1.5 z-20 flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-black/80 text-yellow-400 shadow" :style="{ fontSize: Math.max(0.6, sizeMultiplier * 0.65) + 'rem' }">
+      <span class="material-symbols" :style="{ fontSize: Math.max(0.75, sizeMultiplier * 0.85) + 'rem' }">auto_stories</span>
+      <span class="font-semibold text-white leading-none">EPUB3</span>
+    </div>
+
     <!-- No progress shown for collapsed series in library -->
     <div v-if="!collapsedSeries && (!isPodcast || recentEpisode)" class="absolute bottom-0 left-0 h-1 max-w-full z-10 rounded-b box-shadow-progressbar" :class="itemIsFinished ? 'bg-success' : 'bg-yellow-400'" :style="{ width: width * userProgressPercent + 'px' }"></div>
 
@@ -204,6 +210,9 @@ export default {
     },
     hasEbook() {
       return this.media.ebookFile || this.media.ebookFormat || this._libraryItem.hasEpub3
+    },
+    hasReadAlong() {
+      return !!(this._libraryItem.hasEpub3 || this._libraryItem.epub3File || this.media.ebookFile?.hasMediaOverlays)
     },
     numTracks() {
       return this.media.numTracks

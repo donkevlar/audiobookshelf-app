@@ -55,9 +55,10 @@
               <span class="material-symbols text-2xl fill">{{ playerIsPlaying ? 'pause' : 'play_arrow' }}</span>
               <span class="px-1 text-sm">{{ playerIsPlaying ? $strings.ButtonPause : isPodcast ? $strings.ButtonNextEpisode : hasLocal ? $strings.ButtonPlay : $strings.ButtonStream }}</span>
             </ui-btn>
-            <ui-btn v-if="showRead" color="info" class="flex items-center justify-center mx-1" :class="showPlay ? '' : 'flex-grow'" :padding-x="2" @click="readBook">
+            <ui-btn v-if="showRead" color="info" class="flex items-center justify-center mx-1" :class="showPlay ? '' : 'flex-grow'" :padding-x="hasReadAlong && showPlay ? 3 : 2" @click="readBook">
               <span class="material-symbols text-2xl">auto_stories</span>
-              <span v-if="!showPlay" class="px-2 text-base">{{ $strings.ButtonRead }} {{ ebookFormat }}</span>
+              <span v-if="!showPlay" class="px-2 text-base">{{ hasReadAlong ? 'Read-Along' : `${$strings.ButtonRead} ${ebookFormat}` }}</span>
+              <span v-else-if="hasReadAlong" class="pl-1.5 text-xs font-semibold whitespace-nowrap">Read-Along</span>
             </ui-btn>
             <ui-btn v-if="showDownload" :color="downloadItem ? 'warning' : 'primary'" class="flex items-center justify-center mx-1" :padding-x="2" @click="downloadClick">
               <span class="material-symbols text-2xl" :class="downloadItem || startingDownload ? 'animate-pulse' : ''">{{ downloadItem || startingDownload ? 'downloading' : 'download' }}</span>
@@ -70,6 +71,19 @@
             <span class="material-symbols">error</span>
             <span class="px-1 text-base">{{ $strings.LabelMissing }}</span>
           </ui-btn>
+
+          <!-- EPUB3 Read-Along indicator card (matches Web UI) -->
+          <div v-if="hasReadAlong" class="px-3.5 py-2.5 mt-3 bg-primary/80 border border-white/15 rounded-md text-sm flex items-center justify-between gap-2 cursor-pointer" @click="readBook">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="material-symbols text-lg text-yellow-400">auto_stories</span>
+                <span class="font-semibold text-fg">{{ isEpub3Standalone ? 'Standalone EPUB3 Read-Along' : 'EPUB3 Read-Along Available' }}</span>
+                <span v-if="hasMediaOverlays" class="px-1.5 py-0.5 text-[11px] rounded bg-success/30 text-green-200">Media Overlays</span>
+              </div>
+              <p v-if="readAlongFilename" class="text-xs text-fg-muted font-mono truncate mt-0.5">{{ readAlongFilename }}</p>
+            </div>
+            <span class="material-symbols text-xl text-fg-muted flex-shrink-0">chevron_right</span>
+          </div>
 
           <div v-if="!isPodcast && progressPercent > 0" class="px-4 py-2 bg-primary text-sm font-semibold rounded-md text-fg mt-4 text-center">
             <p>{{ $strings.LabelYourProgress }}: {{ Math.round(progressPercent * 100) }}%</p>
@@ -163,6 +177,43 @@
 
     <modals-fullscreen-cover v-model="showFullscreenCover" :library-item="libraryItem" />
 
+    <!-- Download options modal (choose Audiobook and/or EPUB3/Ebook) -->
+    <modals-modal v-model="showDownloadOptionsModal" :width="380" height="unset">
+      <div class="w-full bg-bg rounded-lg border border-border p-4 shadow-xl">
+        <h3 class="text-lg font-semibold text-fg mb-1">{{ $strings.ButtonDownload || 'Download' }}</h3>
+        <p class="text-xs text-fg-muted mb-4 truncate">{{ title }}<span v-if="pendingDownloadFolder"> &bull; {{ pendingDownloadFolder.name }}</span></p>
+
+        <div class="space-y-3 mb-5">
+          <label class="flex items-start gap-3 p-3 rounded-md bg-primary border cursor-pointer" :class="downloadOptionAudio ? 'border-accent' : 'border-border'" @click.prevent="downloadOptionAudio = !downloadOptionAudio">
+            <ui-checkbox :value="downloadOptionAudio" small class="mt-0.5 pointer-events-none" />
+            <div class="min-w-0 flex-grow">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-semibold text-fg">Audiobook</span>
+                <span v-if="totalAudioSize" class="text-xs font-mono text-fg-muted">{{ $bytesPretty(totalAudioSize) }}</span>
+              </div>
+              <p class="text-xs text-fg-muted mt-0.5">{{ numTracks }} audio track{{ numTracks == 1 ? '' : 's' }}</p>
+            </div>
+          </label>
+
+          <label class="flex items-start gap-3 p-3 rounded-md bg-primary border cursor-pointer" :class="downloadOptionEbook ? 'border-accent' : 'border-border'" @click.prevent="downloadOptionEbook = !downloadOptionEbook">
+            <ui-checkbox :value="downloadOptionEbook" small class="mt-0.5 pointer-events-none" />
+            <div class="min-w-0 flex-grow">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-semibold text-fg">{{ hasReadAlong ? 'EPUB3 Read-Along' : 'Ebook' }}</span>
+                <span v-if="downloadEbookSize" class="text-xs font-mono text-fg-muted">{{ $bytesPretty(downloadEbookSize) }}</span>
+              </div>
+              <p class="text-xs text-fg-muted mt-0.5 truncate">{{ downloadEbookFilename || (hasReadAlong ? 'EPUB3 file' : `${ebookFormat || 'ebook'} file`) }}</p>
+            </div>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-end gap-2">
+          <ui-btn small color="primary" @click="showDownloadOptionsModal = false">{{ $strings.ButtonCancel || 'Cancel' }}</ui-btn>
+          <ui-btn small color="success" :disabled="!downloadOptionAudio && !downloadOptionEbook" @click="confirmDownloadOptions">{{ $strings.ButtonDownload || 'Download' }}</ui-btn>
+        </div>
+      </div>
+    </modals-modal>
+
     <div v-show="processing" class="fixed top-0 left-0 w-screen h-screen flex items-center justify-center bg-black/50 z-50">
       <ui-loading-indicator />
     </div>
@@ -221,7 +272,11 @@ export default {
       descriptionClamped: false,
       showFullDescription: false,
       episodeStartingPlayback: null,
-      startingDownload: false
+      startingDownload: false,
+      showDownloadOptionsModal: false,
+      pendingDownloadFolder: null,
+      downloadOptionAudio: true,
+      downloadOptionEbook: true
     }
   },
   mixins: [cellularPermissionHelpers],
@@ -452,6 +507,38 @@ export default {
       // Forked servers (v2.38.0+epub3.x) expose a linked EPUB3 from a separate EPUB3 folder
       return !!(this.libraryItem.epub3File || this.libraryItem.hasEpub3)
     },
+    linkedEpub3File() {
+      return this.libraryItem.epub3File || null
+    },
+    isEpub3Standalone() {
+      return !!this.libraryItem.isEpub3Standalone
+    },
+    hasMediaOverlays() {
+      return !!(this.linkedEpub3File?.hasMediaOverlays || this.ebookFile?.hasMediaOverlays)
+    },
+    hasReadAlong() {
+      if (this.isPodcast) return false
+      return !!(this.hasLinkedEpub3 || this.ebookFile?.hasMediaOverlays)
+    },
+    readAlongFilename() {
+      return this.linkedEpub3File?.metadata?.filename || this.ebookFile?.metadata?.filename || null
+    },
+    libraryIsAudiobooksOnly() {
+      return this.$store.getters['libraries/getLibraryIsAudiobooksOnly']
+    },
+    totalAudioSize() {
+      const audioFiles = this.media.audioFiles || []
+      return audioFiles.reduce((sum, af) => sum + (Number(af?.metadata?.size) || 0), 0)
+    },
+    downloadEbookTarget() {
+      return this.linkedEpub3File || this.ebookFile || null
+    },
+    downloadEbookSize() {
+      return Number(this.downloadEbookTarget?.metadata?.size) || 0
+    },
+    downloadEbookFilename() {
+      return this.downloadEbookTarget?.metadata?.filename || null
+    },
     showDownload() {
       if (this.isPodcast || this.hasLocal) return false
       return this.user && this.userCanDownload && (this.showPlay || this.showRead)
@@ -670,6 +757,16 @@ export default {
       }
 
       console.log('Local folder', JSON.stringify(localFolder))
+      // When both audio and ebook/EPUB3 exist on Android, let the user choose what to download.
+      // Default: audiobook checked; ebook/EPUB3 unchecked by default in Audiobooks Only libraries, checked otherwise.
+      if (!this.isIos && !this.isPodcast && this.numTracks > 0 && this.showRead) {
+        this.pendingDownloadFolder = localFolder
+        this.downloadOptionAudio = true
+        this.downloadOptionEbook = !this.libraryIsAudiobooksOnly
+        this.showDownloadOptionsModal = true
+        return
+      }
+
       let startDownloadMessage = `Start download for "${this.title}" with ${this.numTracks} audio track${this.numTracks == 1 ? '' : 's'} to folder ${localFolder.name}?`
       if (!this.isIos && this.showRead) {
         const ebookLabel = this.hasLinkedEpub3 ? 'EPUB3 file' : 'ebook file'
@@ -687,13 +784,30 @@ export default {
         this.startDownload(localFolder)
       }
     },
-    async startDownload(localFolder = null) {
+    confirmDownloadOptions() {
+      if (!this.downloadOptionAudio && !this.downloadOptionEbook) return
+      const localFolder = this.pendingDownloadFolder
+      const options = {
+        downloadAudio: this.downloadOptionAudio,
+        downloadEbook: this.downloadOptionEbook
+      }
+      this.showDownloadOptionsModal = false
+      this.pendingDownloadFolder = null
+      this.startDownload(localFolder, options)
+    },
+    async startDownload(localFolder = null, options = {}) {
       const payload = {
         libraryItemId: this.libraryItemId
       }
       if (localFolder) {
         console.log('Starting download to local folder', localFolder.name)
         payload.localFolderId = localFolder.id
+      }
+      if (typeof options.downloadAudio === 'boolean') {
+        payload.downloadAudio = options.downloadAudio
+      }
+      if (typeof options.downloadEbook === 'boolean') {
+        payload.downloadEbook = options.downloadEbook
       }
       var downloadRes = await AbsDownloader.downloadLibraryItem(payload)
       if (downloadRes && downloadRes.error) {

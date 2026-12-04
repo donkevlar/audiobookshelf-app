@@ -83,7 +83,9 @@ class AbsDownloader : Plugin() {
     var episodeId = call.data.getString("episodeId").toString()
     if (episodeId == "null") episodeId = ""
     var localFolderId = call.data.getString("localFolderId", "").toString()
-    AbsLogger.info(tag, "Requested download for item $libraryItemId${if (episodeId.isEmpty()) "" else " / episode $episodeId"}")
+    val downloadAudio = call.getBoolean("downloadAudio", true) ?: true
+    val downloadEbook = call.getBoolean("downloadEbook", true) ?: true
+    AbsLogger.info(tag, "Requested download for item $libraryItemId${if (episodeId.isEmpty()) "" else " / episode $episodeId"} (audio=$downloadAudio, ebook=$downloadEbook)")
 
     val downloadId = if (episodeId.isEmpty()) libraryItemId else "$libraryItemId-$episodeId"
     DownloadServiceHost.retryExisting(mainActivity, downloadId) { result ->
@@ -120,10 +122,10 @@ class AbsDownloader : Plugin() {
                 if (episode == null) {
                   call.resolve(JSObject("{\"error\":\"Invalid podcast episode not found\"}"))
                 } else {
-                  startLibraryItemDownload(libraryItem, localFolder, episode) { error -> resolveDownloadCall(call, error) }
+                  startLibraryItemDownload(libraryItem, localFolder, episode, downloadAudio, downloadEbook) { error -> resolveDownloadCall(call, error) }
                 }
               } else {
-                startLibraryItemDownload(libraryItem, localFolder, null) { error -> resolveDownloadCall(call, error) }
+                startLibraryItemDownload(libraryItem, localFolder, null, downloadAudio, downloadEbook) { error -> resolveDownloadCall(call, error) }
               }
             }
           }
@@ -161,6 +163,8 @@ class AbsDownloader : Plugin() {
           libraryItem: LibraryItem,
           localFolder: LocalFolder,
           episode: PodcastEpisode?,
+          downloadAudio: Boolean = true,
+          downloadEbook: Boolean = true,
           callback: (String?) -> Unit
   ) {
     val isInternal = localFolder.id.startsWith("internal-")
@@ -186,7 +190,7 @@ class AbsDownloader : Plugin() {
 
       val book = libraryItem.media as Book
       val linkedEpub3 = libraryItem.epub3File
-      val ebookToDownload = linkedEpub3 ?: book.ebookFile
+      val ebookToDownload = if (downloadEbook) (linkedEpub3 ?: book.ebookFile) else null
       ebookToDownload?.let { ebookFile ->
         val fileSize = ebookFile.metadata?.size ?: 0
         // Linked epub3File is stored outside libraryFiles; download the full archive via /epub3 (never ?lite=1)
@@ -204,21 +208,23 @@ class AbsDownloader : Plugin() {
       }
 
       // Create download item part for each audio track
-      val audioFiles = (libraryItem.media as Book).audioFiles ?: mutableListOf()
-      tracks.forEach { audioTrack ->
-        val fileSize = audioTrack.metadata?.size ?: 0
+      if (downloadAudio) {
+        val audioFiles = (libraryItem.media as Book).audioFiles ?: mutableListOf()
+        tracks.forEach { audioTrack ->
+          val fileSize = audioTrack.metadata?.size ?: 0
 
-        // TODO: Currently file ino is only stored on AudioFile. This should be updated server side to be in FileMetadata or on the AudioTrack
-        val audioFileIno = audioFiles.find { it.metadata.path == audioTrack.metadata?.path }?.ino
+          // TODO: Currently file ino is only stored on AudioFile. This should be updated server side to be in FileMetadata or on the AudioTrack
+          val audioFileIno = audioFiles.find { it.metadata.path == audioTrack.metadata?.path }?.ino
 
-        val serverPath = "/api/items/${libraryItem.id}/file/${audioFileIno}/download"
-        val destinationFilename = getFilenameFromRelPath(audioTrack.relPath)
+          val serverPath = "/api/items/${libraryItem.id}/file/${audioFileIno}/download"
+          val destinationFilename = getFilenameFromRelPath(audioTrack.relPath)
 
-        val finalDestinationFile = File("$itemFolderPath/$destinationFilename")
-        val destinationFile = File("$tempFolderPath/$destinationFilename.part")
+          val finalDestinationFile = File("$itemFolderPath/$destinationFilename")
+          val destinationFile = File("$tempFolderPath/$destinationFilename.part")
 
-        val downloadItemPart = DownloadItemPart.make(downloadItem.id, destinationFilename, fileSize, destinationFile,finalDestinationFile,itemSubfolder,serverPath,localFolder,null,audioTrack,null)
-        downloadItem.downloadItemParts.add(downloadItemPart)
+          val downloadItemPart = DownloadItemPart.make(downloadItem.id, destinationFilename, fileSize, destinationFile,finalDestinationFile,itemSubfolder,serverPath,localFolder,null,audioTrack,null)
+          downloadItem.downloadItemParts.add(downloadItemPart)
+        }
       }
 
       if (downloadItem.downloadItemParts.isNotEmpty()) {
