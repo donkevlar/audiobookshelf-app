@@ -405,3 +405,231 @@ export default class Epub3OverlaySync {
     return Math.max(0, Math.min(1, (Number(globalTime) || 0) / this.totalDuration))
   }
 }
+
+function parseSmilClock(raw) {
+  if (raw === null || raw === undefined) return null
+  const value = String(raw).trim()
+  if (!value) return null
+  if (value.includes(':')) {
+    const parts = value.split(':')
+    if (parts.length < 2 || parts.length > 3) return null
+    const nums = parts.map(Number)
+    if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null
+    if (nums.length === 3) return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    return nums[0] * 60 + nums[1]
+  }
+  const m = value.match(/^(\d+(?:\.\d+)?)(h|min|ms|s)?$/i)
+  if (!m) return null
+  const n = Number(m[1])
+  const unit = (m[2] || 's').toLowerCase()
+  if (unit === 'h') return n * 3600
+  if (unit === 'min') return n * 60
+  if (unit === 'ms') return n / 1000
+  return n
+}
+
+function resolvePosixPath(baseDir, relHref) {
+  const cleanRel = String(relHref || '').split('#')[0].split('?')[0]
+  if (!cleanRel) return ''
+  let decoded = cleanRel
+  try {
+    decoded = decodeURIComponent(cleanRel)
+  } catch (e) {}
+  const combined = baseDir ? `${baseDir}/${decoded}` : decoded
+  const parts = []
+  for (const seg of combined.split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') {
+      if (parts.length) parts.pop()
+    } else {
+      parts.push(seg)
+    }
+  }
+  return parts.join('/')
+}
+
+function getZipEntry(zip, entryPath) {
+  if (!zip || !entryPath) return null
+  const clean = entryPath.replace(/^\/+/, '')
+  return zip.file(clean) || zip.file(decodeURIComponent(clean)) || null
+}
+
+function guessAudioMime(path) {
+  const lower = String(path || '').toLowerCase()
+  if (lower.endsWith('.mp3')) return 'audio/mpeg'
+  if (lower.endsWith('.m4a') || lower.endsWith('.m4b') || lower.endsWith('.mp4')) return 'audio/mp4'
+  if (lower.endsWith('.ogg') || lower.endsWith('.oga')) return 'audio/ogg'
+  if (lower.endsWith('.opus')) return 'audio/opus'
+  if (lower.endsWith('.aac')) return 'audio/aac'
+  if (lower.endsWith('.wav')) return 'audio/wav'
+  if (lower.endsWith('.webm')) return 'audio/webm'
+  if (lower.endsWith('.flac')) return 'audio/flac'
+  return 'audio/mpeg'
+}
+
+/**
+ * Parse EPUB3 Media Overlays (OPF + SMIL) directly from an opened epub.js Book archive
+ * so downloaded local EPUB3 files support full Read-Along even when completely offline.
+ *
+ * @param {object} book epub.js Book instance (after book.ready)
+ * @param {boolean} [hasAudiobookAudio=false]
+ * @returns {Promise<object|null>}
+ */
+export async function parseLocalEpub3Manifest(book, hasAudiobookAudio = false) {
+  const zip = book?.archive?.zip
+  if (!zip || typeof DOMParser === 'undefined') return null
+
+  try {
+    const containerEntry = getZipEntry(zip, 'META-INF/container.xml')
+    if (!containerEntry) return null
+    const containerXml = await containerEntry.async('string')
+    const parser = new DOMParser()
+    const containerDoc = parser.parseFromString(containerXml, 'application/xml')
+    const rootfileEl = containerDoc.querySelector('rootfile')
+    const opfPath = rootfileEl?.getAttribute('full-path')
+    if (!opfPath) return null
+
+    const opfEntry = getZipEntry(zip, opfPath)
+    if (!opfEntry) return null
+    const opfXml = await opfEntry.async('string')
+    const opfDoc = parser.parseFromString(opfXml, 'application/xml')
+    const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : ''
+
+    const manifestById = new Map()
+    const manifestItems = Array.from(opfDoc.getElementsByTagName('*')).filter((el) => el.localName === 'item')
+    for (const item of manifestItems) {
+      const id = item.getAttribute('id')
+      if (!id) continue
+      manifestById.set(id, {
+        id,
+        href: item.getAttribute('href') || '',
+        mediaType: item.getAttribute('media-type') || '',
+        mediaOverlay: item.getAttribute('media-overlay') || null
+      })
+    }
+
+    const spineRefs = Array.from(opfDoc.getElementsByTagName('*')).filter((el) => el.localName === 'itemref')
+    const rawCues = []
+    const trackMap = new Map()
+    const audioTracks = []
+
+    for (let sIdx = 0; sIdx < spineRefs.length; sIdx++) {
+      const idref = spineRefs[sIdx].getAttribute('idref')
+      const spineItem = idref ? manifestById.get(idref) : null
+      if (!spineItem || !spineItem.mediaOverlay) continue
+
+      const smilItem = manifestById.get(spineItem.mediaOverlay)
+      if (!smilItem || !smilItem.href) continue
+
+      const smilPath = resolvePosixPath(opfDir, smilItem.href)
+      const smilEntry = getZipEntry(zip, smilPath)
+      if (!smilEntry) continue
+
+      const smilDir = smilPath.includes('/') ? smilPath.slice(0, smilPath.lastIndexOf('/')) : ''
+      const smilXml = await smilEntry.async('string')
+      const smilDoc = parser.parseFromString(smilXml, 'application/xml')
+      const parNodes = Array.from(smilDoc.getElementsByTagName('*')).filter((el) => el.localName === 'par')
+
+      for (const par of parNodes) {
+        const children = Array.from(par.children || [])
+        const textEl = children.find((el) => el.localName === 'text')
+        const audioEl = children.find((el) => el.localName === 'audio')
+        if (!textEl || !audioEl) continue
+
+        const textSrc = textEl.getAttribute('src') || ''
+        const audioSrc = audioEl.getAttribute('src') || ''
+        if (!textSrc || !audioSrc) continue
+
+        const [textRel, fragRaw] = textSrc.split('#')
+        const textPath = resolvePosixPath(smilDir, textRel)
+        const fragmentId = fragRaw ? decodeURIComponent(fragRaw) : ''
+        if (!textPath || !fragmentId) continue
+
+        const audioEntryPath = resolvePosixPath(smilDir, audioSrc)
+        const clipBegin = parseSmilClock(audioEl.getAttribute('clipBegin')) ?? 0
+        const clipEnd = parseSmilClock(audioEl.getAttribute('clipEnd'))
+        if (clipEnd === null || clipEnd <= clipBegin) continue
+
+        let track = trackMap.get(audioEntryPath)
+        if (!track) {
+          const zAudio = getZipEntry(zip, audioEntryPath)
+          const existsInArchive = !!(zAudio && (!zAudio._data || zAudio._data.uncompressedSize > 0))
+          track = {
+            index: audioTracks.length,
+            entryName: audioEntryPath,
+            mimeType: guessAudioMime(audioEntryPath),
+            existsInArchive,
+            duration: 0,
+            startOffset: 0
+          }
+          trackMap.set(audioEntryPath, track)
+          audioTracks.push(track)
+        }
+        if (clipEnd > track.duration) track.duration = clipEnd
+
+        rawCues.push({
+          textHref: textPath,
+          fragmentId,
+          trackIndex: track.index,
+          clipBegin,
+          clipEnd
+        })
+      }
+    }
+
+    if (!rawCues.length) return null
+
+    let cumulative = 0
+    for (const t of audioTracks) {
+      t.startOffset = Number(cumulative.toFixed(4))
+      cumulative += t.duration
+    }
+
+    const chapterMap = new Map()
+    const cues = rawCues.map((c, idx) => {
+      const t = audioTracks[c.trackIndex]
+      const globalStart = Number((t.startOffset + c.clipBegin).toFixed(4))
+      const globalEnd = Number((t.startOffset + c.clipEnd).toFixed(4))
+      const normHref = normalizeHref(c.textHref)
+      const existingCh = chapterMap.get(normHref)
+      if (!existingCh) {
+        chapterMap.set(normHref, {
+          id: chapterMap.size,
+          href: c.textHref,
+          title: `Section ${chapterMap.size + 1}`,
+          start: globalStart,
+          end: globalEnd
+        })
+      } else {
+        if (globalStart < existingCh.start) existingCh.start = globalStart
+        if (globalEnd > existingCh.end) existingCh.end = globalEnd
+      }
+      return {
+        index: idx,
+        textHref: c.textHref,
+        fragmentId: c.fragmentId,
+        trackIndex: c.trackIndex,
+        clipBegin: Number(c.clipBegin.toFixed(4)),
+        clipEnd: Number(c.clipEnd.toFixed(4)),
+        globalStart,
+        globalEnd
+      }
+    })
+
+    const hasEmbeddedAudio = audioTracks.length > 0 && audioTracks.some((t) => t.existsInArchive)
+    return {
+      hasMediaOverlays: true,
+      hasEmbeddedAudio,
+      hasAudiobookAudio: !!hasAudiobookAudio,
+      syncMode: 'auto',
+      audioOffset: 0,
+      totalDuration: Number(cumulative.toFixed(3)),
+      audioTracks,
+      chapters: Array.from(chapterMap.values()),
+      cues
+    }
+  } catch (err) {
+    console.warn('[Epub3OverlaySync] Failed to parse local EPUB3 manifest', err)
+    return null
+  }
+}

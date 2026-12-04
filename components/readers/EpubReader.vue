@@ -370,7 +370,7 @@
 import ePub from 'epubjs'
 import { Dialog } from '@capacitor/dialog'
 import { AbsAudioPlayer } from '@/plugins/capacitor'
-import Epub3OverlaySync, { normalizeHref } from '@/utils/Epub3OverlaySync'
+import Epub3OverlaySync, { normalizeHref, parseLocalEpub3Manifest } from '@/utils/Epub3OverlaySync'
 
 const DEFAULT_SPEED_PRESETS = [1, 1.2, 1.25, 1.5]
 
@@ -443,6 +443,7 @@ export default {
       isNavigatingToCue: false,
       pendingNavCue: null,
       localAudioOffset: 0,
+      localAudioBlobUrl: null,
       offsetDirty: false,
 
       // Embedded EPUB3 audio state
@@ -792,7 +793,13 @@ export default {
         this.detachIframeClickHandler(view)
       }
       try {
-        this.book?.destroy()
+        if (this.localAudioBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.localAudioBlobUrl)
+      } catch (e) {}
+      this.localAudioBlobUrl = null
+    }
+    this.book?.destroy()
       } catch (error) {
         console.error('[EpubReader] Failed to destroy book on retry', error)
       }
@@ -1007,6 +1014,38 @@ export default {
     // EPUB3 Media Overlays (Read-Along) Synchronization
     // =====================================================
 
+    async resolveTrackAudioUrl(track) {
+      // When reading a local downloaded EPUB3, play embedded audio directly from the local archive (works 100% offline!)
+      if (this.isLocal && this.book?.archive?.zip && track?.entryName) {
+        try {
+          const zip = this.book.archive.zip
+          const clean = String(track.entryName).replace(/^\/+/, '')
+          let zipEntry = zip.file(clean)
+          if (!zipEntry) {
+            try {
+              zipEntry = zip.file(decodeURIComponent(clean))
+            } catch (e) {}
+          }
+          if (zipEntry) {
+            const rawBlob = await zipEntry.async('blob')
+            if (rawBlob && rawBlob.size > 0) {
+              if (this.localAudioBlobUrl) {
+                try {
+                  URL.revokeObjectURL(this.localAudioBlobUrl)
+                } catch (e) {}
+              }
+              const typedBlob = track.mimeType ? new Blob([rawBlob], { type: track.mimeType }) : rawBlob
+              this.localAudioBlobUrl = URL.createObjectURL(typedBlob)
+              return this.localAudioBlobUrl
+            }
+          }
+        } catch (err) {
+          console.warn('[EpubReader] Local archive audio extraction failed, falling back to server stream', err)
+        }
+      }
+      return this.buildTrackStreamUrl(track)
+    },
+
     buildTrackStreamUrl(track) {
       const serverAddress = (this.$store.getters['user/getServerAddress'] || '').replace(/\/$/, '')
       const token = this.$store.getters['user/getToken']
@@ -1016,59 +1055,106 @@ export default {
       return `${serverAddress}${trackPath}${tokenParam}`
     },
 
-    async loadEpub3Manifest() {
-      if (this.isLocal || !this.serverLibraryItemId || this.isSupplementaryEbook) return
-      try {
-        const manifest = await this.$axios.$get(`/api/items/${this.serverLibraryItemId}/epub3/manifest?source=${this.manifestSourceQuery}`)
-        if (this.isDestroyed) return
-        if (!manifest || !manifest.hasMediaOverlays) return
+    applyEpub3Manifest(manifest) {
+      if (!manifest || !manifest.hasMediaOverlays || this.isDestroyed) return
 
-        this.epub3Manifest = manifest
-        this.overlaySync = new Epub3OverlaySync(manifest)
+      const hasLocalAudio = !!(this.localLibraryItem?.media?.tracks?.length || this.libraryItem?.media?.tracks?.length)
+      if (hasLocalAudio && !manifest.hasAudiobookAudio) {
+        manifest = { ...manifest, hasAudiobookAudio: true }
+      }
 
-        const savedLocalOffset = localStorage.getItem(`epub3Offset-${this.serverLibraryItemId}`)
-        this.localAudioOffset = !this.userCanUpdate && savedLocalOffset !== null ? Number(savedLocalOffset) || 0 : Number(manifest.audioOffset) || 0
-        this.overlaySync.setAudioOffset(this.localAudioOffset)
+      this.epub3Manifest = manifest
+      this.overlaySync = new Epub3OverlaySync(manifest)
 
-        if (manifest.syncMode === 'audiobook' && manifest.hasAudiobookAudio) {
-          this.activeAudioSource = 'audiobook'
-        } else if (manifest.syncMode === 'embedded' && manifest.hasEmbeddedAudio) {
-          this.activeAudioSource = 'embedded'
-        } else if (this.isStreamingThisItem && manifest.hasAudiobookAudio) {
-          this.activeAudioSource = 'audiobook'
-        } else if (manifest.hasEmbeddedAudio) {
-          this.activeAudioSource = 'embedded'
-        } else if (manifest.hasAudiobookAudio) {
-          this.activeAudioSource = 'audiobook'
-        }
+      const offsetKeyId = this.serverLibraryItemId || this.libraryItemId
+      const savedLocalOffset = offsetKeyId ? localStorage.getItem(`epub3Offset-${offsetKeyId}`) : null
+      this.localAudioOffset = !this.userCanUpdate && savedLocalOffset !== null ? Number(savedLocalOffset) || 0 : Number(manifest.audioOffset) || 0
+      this.overlaySync.setAudioOffset(this.localAudioOffset)
 
-        this.applyTheme()
+      if (manifest.syncMode === 'audiobook' && manifest.hasAudiobookAudio) {
+        this.activeAudioSource = 'audiobook'
+      } else if (manifest.syncMode === 'embedded' && manifest.hasEmbeddedAudio) {
+        this.activeAudioSource = 'embedded'
+      } else if (this.isStreamingThisItem && manifest.hasAudiobookAudio) {
+        this.activeAudioSource = 'audiobook'
+      } else if (manifest.hasEmbeddedAudio) {
+        this.activeAudioSource = 'embedded'
+      } else if (manifest.hasAudiobookAudio) {
+        this.activeAudioSource = 'audiobook'
+      }
 
-        const savedAudioTime = Number(this.userItemProgress?.currentTime) || 0
-        let resumeTime = savedAudioTime > 0 ? savedAudioTime : 0
-        if (resumeTime === 0 && this.rendition?.location?.start?.href) {
-          const sectionCue = this.overlaySync.findFirstCueForSection(this.rendition.location.start.href)
-          if (sectionCue) {
-            resumeTime = this.overlaySync.getAudioTimeForCue(sectionCue, this.activeAudioSource === 'audiobook')
-          }
-        }
+      this.applyTheme()
 
-        this.embeddedCurrentTime = resumeTime
-        this.lastAudiobookTime = resumeTime
-
-        if (this.activeAudioSource === 'audiobook' && this.isStreamingThisItem) {
-          this.startAudiobookPoll()
-        }
-
-        this.$nextTick(() => {
-          this.refreshUI()
-        })
-      } catch (error) {
-        // Silently ignore 404 or upstream servers that don't support EPUB3 manifests
-        if (error?.response?.status && error.response.status !== 404) {
-          console.warn('[EpubReader] Failed to load EPUB3 manifest', error)
+      const savedAudioTime = Number(this.userItemProgress?.currentTime) || 0
+      let resumeTime = savedAudioTime > 0 ? savedAudioTime : 0
+      if (resumeTime === 0 && this.rendition?.location?.start?.href) {
+        const sectionCue = this.overlaySync.findFirstCueForSection(this.rendition.location.start.href)
+        if (sectionCue) {
+          resumeTime = this.overlaySync.getAudioTimeForCue(sectionCue, this.activeAudioSource === 'audiobook')
         }
       }
+
+      this.embeddedCurrentTime = resumeTime
+      this.lastAudiobookTime = resumeTime
+
+      if (this.activeAudioSource === 'audiobook' && this.isStreamingThisItem) {
+        this.startAudiobookPoll()
+      }
+
+      this.$nextTick(() => {
+        this.refreshUI()
+      })
+    },
+
+    async loadEpub3Manifest() {
+      if (this.isSupplementaryEbook) return
+
+      const cacheKey = `epub3Manifest-${this.serverLibraryItemId || this.libraryItemId}`
+      let manifest = null
+
+      // 1. Try server manifest when online (and cache it for offline use)
+      if (this.serverLibraryItemId && this.$store.state.networkConnected) {
+        try {
+          const sourceParam = this.isLocal ? '' : `?source=${this.manifestSourceQuery}`
+          const res = await this.$axios.$get(`/api/items/${this.serverLibraryItemId}/epub3/manifest${sourceParam}`)
+          if (res && res.hasMediaOverlays) {
+            manifest = res
+            try {
+              localStorage.setItem(cacheKey, JSON.stringify(res))
+            } catch (e) {}
+          }
+        } catch (error) {
+          if (error?.response?.status && error.response.status !== 404) {
+            console.warn('[EpubReader] Failed to load EPUB3 manifest from server', error)
+          }
+        }
+      }
+
+      // 2. Fall back to cached manifest in localStorage
+      if (!manifest && cacheKey) {
+        try {
+          const cached = localStorage.getItem(cacheKey)
+          if (cached) {
+            const parsed = JSON.parse(cached)
+            if (parsed && parsed.hasMediaOverlays) manifest = parsed
+          }
+        } catch (e) {}
+      }
+
+      // 3. For local EPUB3 archives, parse OPF + SMIL directly from the downloaded archive (works 100% offline!)
+      if (!manifest && this.isLocal && this.book) {
+        try {
+          await this.book.ready
+          if (this.isDestroyed) return
+          const hasLocalAudio = !!(this.localLibraryItem?.media?.tracks?.length || this.libraryItem?.media?.tracks?.length)
+          manifest = await parseLocalEpub3Manifest(this.book, hasLocalAudio)
+        } catch (err) {
+          console.warn('[EpubReader] Failed to parse local EPUB3 manifest', err)
+        }
+      }
+
+      if (this.isDestroyed || !manifest) return
+      this.applyEpub3Manifest(manifest)
     },
 
     getAudiobookPlayId() {
@@ -1211,7 +1297,8 @@ export default {
         this.isSwitchingTrack = true
         this.loadingEmbeddedTrack = true
         try {
-          const streamUrl = this.buildTrackStreamUrl(track)
+          const streamUrl = await this.resolveTrackAudioUrl(track)
+          if (this.isDestroyed || seq !== this.embeddedSeekSeq) return
           audioEl.src = streamUrl
           audioEl.load()
           await this.waitForAudioMetadata(audioEl, seq)
@@ -2172,6 +2259,12 @@ export default {
       this.detachIframeClickHandler(view)
     }
 
+    if (this.localAudioBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.localAudioBlobUrl)
+      } catch (e) {}
+      this.localAudioBlobUrl = null
+    }
     this.book?.destroy()
 
     if (screen.orientation) {

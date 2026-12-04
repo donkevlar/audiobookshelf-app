@@ -32,14 +32,15 @@ export default {
       isFannedOut: false,
       isDetached: false,
       isAttaching: false,
-      isInit: false
+      isInit: false,
+      initSeq: 0
     }
   },
   watch: {
     bookItems: {
       immediate: true,
       handler(newVal) {
-        if (newVal) {
+        if (newVal && newVal.length) {
           // ensure wrapper is initialized
           this.$nextTick(this.init)
         }
@@ -68,23 +69,29 @@ export default {
       var showCoverBg =
         forceCoverBg ||
         (await new Promise((resolve) => {
+          var settled = false
+          var done = (val) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            resolve(val)
+          }
+          // Never let a single stalled cover block rendering the entire series card
+          var timer = setTimeout(() => done(false), 4000)
           var image = new Image()
 
           image.onload = () => {
             var { naturalWidth, naturalHeight } = image
+            if (!naturalWidth || !naturalHeight) return done(false)
             var aspectRatio = naturalHeight / naturalWidth
             var arDiff = Math.abs(aspectRatio - this.bookCoverAspectRatio)
 
             // If image aspect ratio is <= 1.45 or >= 1.75 then use cover bg, otherwise stretch to fit
-            if (arDiff > 0.15) {
-              resolve(true)
-            } else {
-              resolve(false)
-            }
+            done(arDiff > 0.15)
           }
           image.onerror = (err) => {
             console.error(err)
-            resolve(false)
+            done(false)
           }
           image.src = src
         }))
@@ -116,6 +123,15 @@ export default {
       img.src = src
       img.className = 'absolute top-0 left-0 w-full h-full'
       img.style.objectFit = showCoverBg ? 'contain' : 'cover'
+      var retried = false
+      img.onerror = () => {
+        if (retried || !src || !(src.startsWith('http://') || src.startsWith('https://'))) return
+        retried = true
+        setTimeout(() => {
+          var sep = src.includes('?') ? '&' : '?'
+          img.src = `${src}${sep}_r=1`
+        }, 400)
+      }
 
       imgdiv.appendChild(img)
       return imgdiv
@@ -137,13 +153,8 @@ export default {
       return imgdiv
     },
     async init() {
-      if (this.isInit) return
-      this.isInit = true
+      const seq = ++this.initSeq
 
-      if (this.coverDiv) {
-        this.coverDiv.remove()
-        this.coverDiv = null
-      }
       var validCovers = this.bookItems
         .map((bookItem) => {
           return {
@@ -156,7 +167,13 @@ export default {
         this.noValidCovers = true
         return
       }
+      this.isInit = true
       this.noValidCovers = false
+
+      if (this.coverDiv) {
+        this.coverDiv.remove()
+        this.coverDiv = null
+      }
 
       validCovers = validCovers.slice(0, 10)
 
@@ -180,13 +197,15 @@ export default {
         offsetLeft = widthPer * i
         var zIndex = validCovers.length - i
         var img = await this.buildCoverImg(validCovers[i], coverWidth, offsetLeft, zIndex, validCovers.length === 1)
+        if (seq !== this.initSeq) return
         outerdiv.appendChild(img)
         coverImageEls.push(img)
       }
 
       this.coverImageEls = coverImageEls
 
-      if (this.$refs.wrapper) {
+      if (this.$refs.wrapper && seq === this.initSeq) {
+        if (this.coverDiv) this.coverDiv.remove()
         this.coverDiv = outerdiv
         this.$refs.wrapper.appendChild(outerdiv)
       }
