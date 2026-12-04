@@ -61,6 +61,11 @@ export const getters = {
   },
   getUserCanAccessExplicitContent: (state) => {
     return !!state.user?.permissions?.accessExplicitContent
+  },
+  getUserCanAccessEpub3ReadAlong: (state) => {
+    if (!state.user) return true
+    if (state.user.type === 'root') return true
+    return state.user.permissions?.epub3ReadAlong !== false
   }
 }
 

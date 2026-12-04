@@ -1108,6 +1108,7 @@ export default {
 
     async loadEpub3Manifest() {
       if (this.isSupplementaryEbook) return
+      if (!this.$store.getters['user/getUserCanAccessEpub3ReadAlong']) return
 
       const cacheKey = `epub3Manifest-${this.serverLibraryItemId || this.libraryItemId}`
       let manifest = null

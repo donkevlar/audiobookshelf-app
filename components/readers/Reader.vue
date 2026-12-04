@@ -397,6 +397,7 @@ export default {
     useLinkedEpub3() {
       const item = this.selectedLibraryItem
       if (!item || this.ebookFileId || item.isLocal) return false
+      if (!this.$store.getters['user/getUserCanAccessEpub3ReadAlong']) return false
       if (this.media?.ebookFile?.isLocal || this.media?.ebookFile?.localFileId) return false
       return !!(item.epub3File || item.hasEpub3)
     },

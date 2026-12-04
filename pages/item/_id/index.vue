@@ -503,21 +503,27 @@ export default {
     showRead() {
       return !!(this.ebookFile || this.hasLinkedEpub3)
     },
+    userCanAccessEpub3ReadAlong() {
+      return this.$store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
     hasLinkedEpub3() {
+      if (!this.userCanAccessEpub3ReadAlong) return false
       // Forked servers (v2.38.0+epub3.x) expose a linked EPUB3 from a separate EPUB3 folder
       return !!(this.libraryItem.epub3File || this.libraryItem.hasEpub3)
     },
     linkedEpub3File() {
+      if (!this.userCanAccessEpub3ReadAlong) return null
       return this.libraryItem.epub3File || null
     },
     isEpub3Standalone() {
       return !!this.libraryItem.isEpub3Standalone
     },
     hasMediaOverlays() {
+      if (!this.userCanAccessEpub3ReadAlong) return false
       return !!(this.linkedEpub3File?.hasMediaOverlays || this.ebookFile?.hasMediaOverlays)
     },
     hasReadAlong() {
-      if (this.isPodcast) return false
+      if (this.isPodcast || !this.userCanAccessEpub3ReadAlong) return false
       return !!(this.hasLinkedEpub3 || this.ebookFile?.hasMediaOverlays)
     },
     readAlongFilename() {

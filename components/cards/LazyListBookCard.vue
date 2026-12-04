@@ -170,7 +170,8 @@ export default {
       return this._libraryItem.libraryId
     },
     hasEbook() {
-      return this.media.ebookFile || this.media.ebookFormat || this._libraryItem.hasEpub3
+      const canReadAlong = this.store.getters['user/getUserCanAccessEpub3ReadAlong']
+      return this.media.ebookFile || this.media.ebookFormat || (canReadAlong && this._libraryItem.hasEpub3)
     },
     numTracks() {
       return this.media.numTracks

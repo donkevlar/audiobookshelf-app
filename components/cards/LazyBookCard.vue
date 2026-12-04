@@ -208,10 +208,14 @@ export default {
     libraryId() {
       return this._libraryItem.libraryId
     },
+    userCanAccessEpub3ReadAlong() {
+      return this.store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
     hasEbook() {
-      return this.media.ebookFile || this.media.ebookFormat || this._libraryItem.hasEpub3
+      return this.media.ebookFile || this.media.ebookFormat || (this.userCanAccessEpub3ReadAlong && this._libraryItem.hasEpub3)
     },
     hasReadAlong() {
+      if (!this.userCanAccessEpub3ReadAlong) return false
       return !!(this._libraryItem.hasEpub3 || this._libraryItem.epub3File || this.media.ebookFile?.hasMediaOverlays)
     },
     numTracks() {
