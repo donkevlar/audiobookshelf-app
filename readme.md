@@ -1,6 +1,18 @@
-# Audiobookshelf Mobile App
+# Audiobookshelf Plus Mobile App
 
-Audiobookshelf is a self-hosted audiobook and podcast server.
+**Audiobookshelf Plus** is an enhanced fork of the [Audiobookshelf Mobile App](https://github.com/advplyr/audiobookshelf-app) for Android & iOS, designed to pair with [Audiobookshelf Plus Server](https://github.com/donkevlar/audiobookshelf) while remaining 100% compatible with upstream Audiobookshelf servers.
+
+### What's New in Audiobookshelf Plus Mobile
+
+- **EPUB3 Read-Along (Streaming & Offline)** — Synchronized spoken-text highlighting, embedded & audiobook audio source switching, mobile-optimized bottom player bar, fast `?lite=1` EPUB loading with progress bar, and full offline SMIL/archive playback
+- **Server Branding & Per-User Color Themes** — Automatic sync with server title, logo, and 12 built-in themes (plus custom hex palette), cached locally to prevent startup flash
+- **Customizable Android Auto** — Customizable and reorderable Android Auto navigation tabs (`Continue`, `Recent`, `Libraries`, `Downloads`, `Series`, `Authors`, `Collections`, `Discover`) plus custom Home shelves and accurate playable-download detection
+- **Optimized Audiobook Streaming** — Audiobook-tuned ExoPlayer buffering (5 min max buffer, 1.5s start, 3s rebuffer, 60s instant back-buffer), 150 MB cross-session LRU stream cache, multi-track fix, and smart Direct Play recovery on transient cellular drops
+- **Smart Download Options & Permissions** — Download Options modal for audiobooks and linked EPUB3s, and per-user `epub3ReadAlong` permission support
+
+---
+
+### Upstream Project & Beta Links
 
 ### Android (beta)
 
