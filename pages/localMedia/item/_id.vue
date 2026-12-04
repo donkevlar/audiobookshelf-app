@@ -8,6 +8,9 @@
         <button v-if="audioTracks.length && !isPodcast" class="shadow-sm text-success flex items-center justify-center rounded-full mx-2" @click.stop="play">
           <span class="material-symbols fill" style="font-size: 2rem">play_arrow</span>
         </button>
+        <button v-if="ebookFile && !isPodcast" class="shadow-sm text-info flex items-center justify-center rounded-full mx-2" @click.stop="readBook">
+          <span class="material-symbols" style="font-size: 1.75rem">auto_stories</span>
+        </button>
         <span class="material-symbols text-2xl" @click="showItemDialog">more_vert</span>
       </div>
 
@@ -75,7 +78,7 @@
         <div v-if="localFileForEbook" class="w-full py-2">
           <p class="text-base mb-2">EBook File</p>
 
-          <div class="flex items-center my-1">
+          <div class="flex items-center my-1" @click="readBook">
             <div class="w-10 h-12 flex items-center justify-center" style="min-width: 40px">
               <p class="font-mono font-bold text-sm">{{ ebookFile.ebookFormat }}</p>
             </div>
@@ -322,6 +325,11 @@ export default {
       await this.$hapticsImpact()
       this.$store.commit('setPlayerIsStartingPlayback', this.localLibraryItemId)
       this.$eventBus.$emit('play-item', { libraryItemId: this.localLibraryItemId })
+    },
+    async readBook() {
+      if (!this.localLibraryItem || !this.ebookFile) return
+      await this.$hapticsImpact()
+      this.$store.commit('showReader', { libraryItem: this.localLibraryItem, keepProgress: true })
     },
     getCapImageSrc(contentUrl) {
       return Capacitor.convertFileSrc(contentUrl)

@@ -8,7 +8,7 @@
 - **Git identity:** Configured locally in repo as `donkevlar <donkevlar@users.noreply.github.com>`.
 - **Backward compatibility requirement:** The app MUST continue to work cleanly with vanilla upstream Audiobookshelf servers as well as `donkevlar/audiobookshelf` (`2.38.0+epub3.x`).
 
-## 2. Completed Fork Work (Phases 1–3 on `fork-compat`)
+## 2. Completed Fork Work (Phases 1–4 on `master`)
 1. **SemVer `+build` / `-prerelease` version parsing (Phase 1):**
    - `plugins/init.client.js` (`parseVersionCore`, `isValidVersion`)
    - `android/app/src/main/java/com/audiobookshelf/app/device/DeviceManager.kt` (`parseVersionCore`, `isServerVersionGreaterThanOrEqualTo`)
@@ -29,12 +29,14 @@
    - `components/readers/Reader.vue`: Prefers linked EPUB3 (`/api/items/:id/epub3`) when online; fixed `$off` listener leak; added Read-Along settings (`readAlongHighlight`, `readAlongHighlightColor`, `readAlongChapterTrack`, `readAlongSpeedPresets`) and TOC **Highlights** tab.
    - `components/readers/EpubReader.vue`: `?lite=1` remote loading + download progress overlay with retry; manifest fetch (`/api/items/:id/epub3/manifest`); **audiobook mode** via native `AbsAudioPlayer` (`180ms` `getCurrentTime()` poll, seek, speed, sync offset); **embedded mode** via HTML5 `<audio>` with multi-track playback & token refresh retry; touch-safe (`@touchstart.stop @touchend.stop`) Read-Along bar, Chapter Picker, Speed Menu, spoken-text highlighting, auto-follow, and passage highlights.
    - `pages/item/_id/index.vue`, `LazyBookCard.vue`, `LazyListBookCard.vue`: Expose linked EPUB3 Read button and card state.
+6. **Offline EPUB3 Downloads & Android Image Loading Reliability (Phase 4):**
+   - `android/.../data/LibraryItem.kt`: Added nullable Jackson-safe `epub3File: EBookFile?`, `hasEpub3: Boolean?`, `isEpub3Standalone: Boolean?`.
+   - `android/.../plugins/AbsDownloader.kt`: Downloads linked `epub3File` via `/api/items/:id/epub3` (full archive, never `?lite=1`), registered into `localItem.media.ebookFile` by `FolderScanner`.
+   - `pages/item/_id/index.vue` + `pages/localMedia/item/_id.vue`: Download prompt includes linked EPUB3, opens local EPUB3 when offline or matching `ino`, and adds a direct Read action on local media item details.
+   - `components/covers/BookCover.vue`, `AuthorImage.vue`, `LazyBookCard.vue`, `LazyListBookCard.vue`, `store/globals.js`: Removed `loading="lazy"` on `BookCover`, added `img.complete` checks so cached images don't stick at `opacity: 0`, added single retry + placeholder fallback on transient WebView load errors, and stripped trailing slashes from `serverAddress`.
 
-## 3. Remaining Implementation Roadmap
-- **Phase 4 — Offline EPUB3 Downloads & Native Background Embedded Audio:**
-  - Add `epub3File`/`hasEpub3` to `LibraryItem.kt` / `LocalLibraryItem.kt` (`FolderScanner.kt`).
-  - Update `AbsDownloader.kt` to download linked `epub3File` from `/api/items/:id/epub3` (**full file, NO `?lite=1`** — linked EPUB3 is not in `libraryFiles`).
-  - Optional: play embedded EPUB3 audio via native ExoPlayer (`AbsAudioPlayer`) for lock-screen / background playback.
+## 3. Remaining Optional Polish
+- **Native Background Playback for Embedded EPUB3 Audio (Optional):** Play embedded EPUB3 audio tracks through native `AbsAudioPlayer` (ExoPlayer) for lock-screen / screen-off Read-Along playback, plus offline SMIL/audio extraction from downloaded EPUB3 archives.
 
 ## 4. Critical Gotchas & Platform Rules
 1. **Tailwind CSS variables use space-separated RGB triplets, NOT hex:**

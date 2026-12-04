@@ -466,8 +466,9 @@ export default {
       return this.media.ebookFile
     },
     ebookFormat() {
-      if (!this.ebookFile) return null
-      return this.ebookFile.ebookFormat
+      if (this.ebookFile) return this.ebookFile.ebookFormat
+      if (this.hasLinkedEpub3) return this.libraryItem.epub3File?.ebookFormat || 'epub'
+      return null
     },
     downloadItem() {
       return this.$store.getters['globals/getDownloadItem'](this.libraryItemId)
@@ -509,9 +510,12 @@ export default {
       this.showMoreMenu = true
     },
     readBook() {
-      const preferLinkedEpub3 = this.hasLinkedEpub3 && this.$store.state.networkConnected
-      if (this.localLibraryItem?.media?.ebookFile && !preferLinkedEpub3) {
-        // Has local ebook file
+      const localEbook = this.localLibraryItem?.media?.ebookFile
+      const isOnline = this.$store.state.networkConnected && this.$store.state.socketConnected
+      const localMatchesLinkedEpub3 = !!(localEbook && this.libraryItem.epub3File?.ino && localEbook.ino === this.libraryItem.epub3File.ino)
+      const preferRemoteLinkedEpub3 = this.hasLinkedEpub3 && isOnline && !localMatchesLinkedEpub3
+      if (localEbook && !preferRemoteLinkedEpub3) {
+        // Has matching local ebook/EPUB3 file (or offline)
         this.$store.commit('showReader', { libraryItem: this.localLibraryItem, keepProgress: true })
       } else {
         this.$store.commit('showReader', { libraryItem: this.libraryItem, keepProgress: true })
@@ -667,11 +671,12 @@ export default {
 
       console.log('Local folder', JSON.stringify(localFolder))
       let startDownloadMessage = `Start download for "${this.title}" with ${this.numTracks} audio track${this.numTracks == 1 ? '' : 's'} to folder ${localFolder.name}?`
-      if (!this.isIos && this.ebookFile) {
+      if (!this.isIos && this.showRead) {
+        const ebookLabel = this.hasLinkedEpub3 ? 'EPUB3 file' : 'ebook file'
         if (this.numTracks > 0) {
-          startDownloadMessage = `Start download for "${this.title}" with ${this.numTracks} audio track${this.numTracks == 1 ? '' : 's'} and ebook file to folder ${localFolder.name}?`
+          startDownloadMessage = `Start download for "${this.title}" with ${this.numTracks} audio track${this.numTracks == 1 ? '' : 's'} and ${ebookLabel} to folder ${localFolder.name}?`
         } else {
-          startDownloadMessage = `Start download for "${this.title}" with ebook file to folder ${localFolder.name}?`
+          startDownloadMessage = `Start download for "${this.title}" with ${ebookLabel} to folder ${localFolder.name}?`
         }
       }
       const { value } = await Dialog.confirm({

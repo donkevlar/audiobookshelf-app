@@ -185,14 +185,21 @@ class AbsDownloader : Plugin() {
       val downloadItem = DownloadItem(libraryItem.id, libraryItem.id, null, libraryItem.userMediaProgress,DeviceManager.serverConnectionConfig?.id ?: "", DeviceManager.serverAddress, DeviceManager.serverUserId, libraryItem.mediaType, itemFolderPath, localFolder, bookTitle, itemSubfolder, libraryItem.media, mutableListOf())
 
       val book = libraryItem.media as Book
-      book.ebookFile?.let { ebookFile ->
+      val linkedEpub3 = libraryItem.epub3File
+      val ebookToDownload = linkedEpub3 ?: book.ebookFile
+      ebookToDownload?.let { ebookFile ->
         val fileSize = ebookFile.metadata?.size ?: 0
-        val serverPath = "/api/items/${libraryItem.id}/file/${ebookFile.ino}/download"
-        val destinationFilename = getFilenameFromRelPath(ebookFile.metadata?.relPath ?: "")
+        // Linked epub3File is stored outside libraryFiles; download the full archive via /epub3 (never ?lite=1)
+        val serverPath =
+          if (linkedEpub3 != null) "/api/items/${libraryItem.id}/epub3"
+          else "/api/items/${libraryItem.id}/file/${ebookFile.ino}/download"
+        val fallbackFilename = ebookFile.metadata?.filename?.takeIf { it.isNotBlank() } ?: "$bookTitle.epub"
+        val rawRelPath = ebookFile.metadata?.relPath?.takeIf { it.isNotBlank() } ?: fallbackFilename
+        val destinationFilename = getFilenameFromRelPath(rawRelPath)
         val finalDestinationFile = File("$itemFolderPath/$destinationFilename")
         val destinationFile = File("$tempFolderPath/$destinationFilename.part")
 
-        val downloadItemPart = DownloadItemPart.make(downloadItem.id, destinationFilename, fileSize, destinationFile,finalDestinationFile,itemSubfolder,serverPath,localFolder,ebookFile,null,null)
+        val downloadItemPart = DownloadItemPart.make(downloadItem.id, destinationFilename, fileSize, destinationFile, finalDestinationFile, itemSubfolder, serverPath, localFolder, ebookFile, null, null)
         downloadItem.downloadItemParts.add(downloadItemPart)
       }
 

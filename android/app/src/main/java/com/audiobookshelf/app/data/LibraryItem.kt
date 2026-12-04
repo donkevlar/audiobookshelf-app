@@ -34,7 +34,10 @@ class LibraryItem(
   var userMediaProgress:MediaProgress?, // Only included when requesting library item with progress (for downloads)
   var collapsedSeries: CollapsedSeries?,
   var localLibraryItemId:String?, // For Android Auto
-  val recentEpisode: PodcastEpisode?  // Podcast episode shelf uses this
+  val recentEpisode: PodcastEpisode?, // Podcast episode shelf uses this
+  val epub3File: EBookFile? = null,
+  val hasEpub3: Boolean? = null,
+  val isEpub3Standalone: Boolean? = null
 ) : LibraryItemWrapper(id) {
   @get:JsonIgnore
   val title: String
