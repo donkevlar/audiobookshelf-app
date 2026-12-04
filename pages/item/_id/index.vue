@@ -184,8 +184,8 @@
         <p class="text-xs text-fg-muted mb-4 truncate">{{ title }}<span v-if="pendingDownloadFolder"> &bull; {{ pendingDownloadFolder.name }}</span></p>
 
         <div class="space-y-3 mb-5">
-          <label class="flex items-start gap-3 p-3 rounded-md bg-primary border cursor-pointer" :class="downloadOptionAudio ? 'border-accent' : 'border-border'" @click.prevent="downloadOptionAudio = !downloadOptionAudio">
-            <ui-checkbox :value="downloadOptionAudio" small class="mt-0.5 pointer-events-none" />
+          <div class="flex items-start gap-3 p-3 rounded-md border-2 cursor-pointer transition-colors" :class="downloadOptionAudio ? 'border-warning bg-warning/15' : 'border-border bg-primary opacity-65'" @click="downloadOptionAudio = !downloadOptionAudio">
+            <span class="material-symbols text-xl mt-0.5 flex-shrink-0" :class="downloadOptionAudio ? 'text-warning' : 'text-fg-muted'">headphones</span>
             <div class="min-w-0 flex-grow">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-sm font-semibold text-fg">Audiobook</span>
@@ -193,10 +193,10 @@
               </div>
               <p class="text-xs text-fg-muted mt-0.5">{{ numTracks }} audio track{{ numTracks == 1 ? '' : 's' }}</p>
             </div>
-          </label>
+          </div>
 
-          <label class="flex items-start gap-3 p-3 rounded-md bg-primary border cursor-pointer" :class="downloadOptionEbook ? 'border-accent' : 'border-border'" @click.prevent="downloadOptionEbook = !downloadOptionEbook">
-            <ui-checkbox :value="downloadOptionEbook" small class="mt-0.5 pointer-events-none" />
+          <div class="flex items-start gap-3 p-3 rounded-md border-2 cursor-pointer transition-colors" :class="downloadOptionEbook ? 'border-warning bg-warning/15' : 'border-border bg-primary opacity-65'" @click="downloadOptionEbook = !downloadOptionEbook">
+            <span class="material-symbols text-xl mt-0.5 flex-shrink-0" :class="downloadOptionEbook ? 'text-warning' : 'text-fg-muted'">auto_stories</span>
             <div class="min-w-0 flex-grow">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-sm font-semibold text-fg">{{ hasReadAlong ? 'EPUB3 Read-Along' : 'Ebook' }}</span>
@@ -204,7 +204,7 @@
               </div>
               <p class="text-xs text-fg-muted mt-0.5 truncate">{{ downloadEbookFilename || (hasReadAlong ? 'EPUB3 file' : `${ebookFormat || 'ebook'} file`) }}</p>
             </div>
-          </label>
+          </div>
         </div>
 
         <div class="flex items-center justify-end gap-2">
