@@ -1,4 +1,7 @@
-# Audiobookshelf Plus Mobile App
+<div align="center">
+  <img alt="Audiobookshelf Plus Logo" src="./static/Logo.png" width="128" />
+  <h1>Audiobookshelf Plus Mobile App</h1>
+</div>
 
 **Audiobookshelf Plus** is an enhanced fork of the [Audiobookshelf Mobile App](https://github.com/advplyr/audiobookshelf-app) for Android & iOS, designed to pair with [Audiobookshelf Plus Server](https://github.com/donkevlar/audiobookshelf) while remaining 100% compatible with upstream Audiobookshelf servers.
 
