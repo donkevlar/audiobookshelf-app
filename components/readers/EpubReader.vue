@@ -1,6 +1,26 @@
 <template>
-  <div id="epub-frame" class="w-full">
+  <div id="epub-frame" class="w-full relative">
     <div id="viewer" class="h-full w-full"></div>
+
+    <!-- Loading / download progress overlay (large EPUB3 files can take a while) -->
+    <div v-if="isLoadingBook || loadError" class="absolute inset-0 z-20 flex items-center justify-center px-8" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white' : 'bg-black text-white'" @touchstart.stop @touchend.stop>
+      <div class="w-full max-w-xs flex flex-col items-center text-center">
+        <template v-if="loadError">
+          <span class="material-symbols text-4xl text-error mb-3">error</span>
+          <p class="text-sm font-medium mb-1">{{ $strings.MessageFailedToLoadEbook }}</p>
+          <p class="text-xs opacity-70 mb-4 break-words">{{ loadError }}</p>
+          <ui-btn small color="primary" @click="retryInitEpub">{{ $strings.ButtonRetry }}</ui-btn>
+        </template>
+        <template v-else>
+          <p class="text-sm font-medium mb-3">{{ loadStatusText }}</p>
+          <div class="w-full h-2 rounded-full bg-fg/15 overflow-hidden mb-2">
+            <div v-if="downloadProgressPercent !== null" class="h-full bg-success rounded-full transition-all duration-150" :style="{ width: downloadProgressPercent + '%' }"></div>
+            <div v-else class="h-full w-1/2 bg-success/80 rounded-full animate-pulse mx-auto"></div>
+          </div>
+          <p v-if="formattedDownloadProgress" class="text-xs font-mono opacity-70">{{ formattedDownloadProgress }}</p>
+        </template>
+      </div>
+    </div>
 
     <div class="fixed left-0 h-8 w-full px-4 flex items-center" :class="isLightTheme ? 'bg-white text-black' : isDarkTheme ? 'bg-[#232323] text-white/80' : 'bg-black text-white/80'" :style="{ bottom: isPlayerOpen ? '120px' : '0px' }">
       <p v-if="totalLocations" class="text-xs text-slate-600">Location {{ currentLocationNum }} of {{ totalLocations }}</p>
@@ -35,6 +55,14 @@ export default {
       currentLocationCfi: null,
       inittingDisplay: true,
       isRefreshingUI: false,
+      isLoadingBook: false,
+      loadError: null,
+      loadStatusText: '',
+      downloadLoadedBytes: 0,
+      downloadTotalBytes: 0,
+      downloadProgressPercent: null,
+      initSeq: 0,
+      isDestroyed: false,
       ereaderSettings: {
         theme: 'dark',
         font: 'serif',
@@ -106,6 +134,19 @@ export default {
     isDarkTheme() {
       return this.ereaderSettings.theme === 'dark'
     },
+    /** Remote EPUBs are requested with ?lite=1 so forked servers can serve an audio-stripped copy (ignored by upstream servers) */
+    loadUrl() {
+      if (this.isLocal || !this.url || !this.url.startsWith('/api/items/')) return this.url
+      const sep = this.url.includes('?') ? '&' : '?'
+      return `${this.url}${sep}lite=1`
+    },
+    formattedDownloadProgress() {
+      if (this.downloadTotalBytes > 0 && this.downloadProgressPercent !== null) {
+        return `${this.formatBytes(this.downloadLoadedBytes)} / ${this.formatBytes(this.downloadTotalBytes)} (${this.downloadProgressPercent}%)`
+      }
+      if (this.downloadLoadedBytes > 0) return this.formatBytes(this.downloadLoadedBytes)
+      return ''
+    },
     themeRules() {
       const isDark = this.ereaderSettings.theme === 'dark'
       const isBlack = this.ereaderSettings.theme === 'black'
@@ -126,6 +167,24 @@ export default {
     }
   },
   methods: {
+    formatBytes(bytes) {
+      if (!bytes) return '0 MB'
+      const mb = bytes / (1024 * 1024)
+      return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`
+    },
+    retryInitEpub() {
+      try {
+        this.book?.destroy()
+      } catch (error) {
+        console.error('[EpubReader] Failed to destroy book on retry', error)
+      }
+      this.book = null
+      this.rendition = null
+      this.inittingDisplay = true
+      const viewer = document.getElementById('viewer')
+      if (viewer) viewer.innerHTML = ''
+      this.initEpub()
+    },
     updateSettings(settings) {
       this.ereaderSettings = settings
 
@@ -297,22 +356,54 @@ export default {
 
       /** @type {EpubReader} */
       const reader = this
+      const seq = ++this.initSeq
+
+      this.isLoadingBook = true
+      this.loadError = null
+      this.loadStatusText = this.$strings.MessageLoading
+      this.downloadLoadedBytes = 0
+      this.downloadTotalBytes = 0
+      this.downloadProgressPercent = null
+
+      const isStale = () => this.isDestroyed || seq !== this.initSeq
+      const setLoadError = (error) => {
+        if (isStale()) return
+        this.isLoadingBook = false
+        this.loadError = this.loadError || error?.message || String(error || 'Unknown error')
+      }
 
       // Use axios to make request because we have token refresh logic in interceptor
       const customRequest = async (url) => {
         try {
-          return this.$axios.$get(url, {
-            responseType: 'arraybuffer'
+          const data = await this.$axios.$get(url, {
+            responseType: 'arraybuffer',
+            onDownloadProgress: (progressEvent) => {
+              if (isStale()) return
+              const loaded = Number(progressEvent?.loaded) || 0
+              const total = Number(progressEvent?.total) || 0
+              this.downloadLoadedBytes = loaded
+              this.downloadTotalBytes = total
+              this.loadStatusText = this.$strings.MessageDownloading
+              if (total > 0) {
+                this.downloadProgressPercent = Math.min(100, Math.round((loaded / total) * 100))
+              }
+            }
           })
+          if (!isStale()) {
+            this.downloadProgressPercent = 100
+            this.loadStatusText = this.$strings.MessageLoading
+          }
+          return data
         } catch (error) {
           console.error('EpubReader.initEpub customRequest failed:', error)
+          setLoadError(error)
           throw error
         }
       }
 
-      console.log('[EpubReader] initEpub', reader.url)
+      console.log('[EpubReader] initEpub', reader.loadUrl)
       /** @type {ePub.Book} */
-      reader.book = new ePub(reader.url, {
+      reader.book = new ePub(reader.loadUrl, {
         width: window.innerWidth,
         height: window.innerHeight - this.readerHeightOffset,
         openAs: 'epub',
@@ -329,6 +420,7 @@ export default {
       })
 
       reader.book.ready.then(() => {
+        if (isStale()) return
         console.log('%c [EpubReader] Book ready', 'color:cyan;')
 
         let displayCfi = reader.book.locations.start
@@ -348,6 +440,7 @@ export default {
         })
 
         reader.rendition.on('rendered', (section, view) => {
+          if (!isStale()) this.isLoadingBook = false
           this.applyTheme()
           console.log('%c [EpubReader] Rendition rendered', 'color:red;', section, view)
         })
@@ -385,8 +478,15 @@ export default {
         reader.rendition.display(displayCfi).then(() => {
           reader.rendition.display(displayCfi).then(() => {
             this.inittingDisplay = false
+            if (!isStale()) this.isLoadingBook = false
           })
+        }).catch((error) => {
+          console.error('[EpubReader] Failed to display book', error)
+          setLoadError(error)
         })
+      }).catch((error) => {
+        console.error('[EpubReader] Failed to open book', error)
+        setLoadError(error)
       })
     },
     applyTheme() {
@@ -432,6 +532,7 @@ export default {
     window.addEventListener('resize', this.screenOrientationChange)
   },
   beforeDestroy() {
+    this.isDestroyed = true
     this.book?.destroy()
 
     if (screen.orientation) {
