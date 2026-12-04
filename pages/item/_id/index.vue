@@ -446,7 +446,11 @@ export default {
       return !this.isMissing && !this.isInvalid && (this.numTracks || this.episodes.length)
     },
     showRead() {
-      return this.ebookFile
+      return !!(this.ebookFile || this.hasLinkedEpub3)
+    },
+    hasLinkedEpub3() {
+      // Forked servers (v2.38.0+epub3.x) expose a linked EPUB3 from a separate EPUB3 folder
+      return !!(this.libraryItem.epub3File || this.libraryItem.hasEpub3)
     },
     showDownload() {
       if (this.isPodcast || this.hasLocal) return false
@@ -505,7 +509,8 @@ export default {
       this.showMoreMenu = true
     },
     readBook() {
-      if (this.localLibraryItem?.media?.ebookFile) {
+      const preferLinkedEpub3 = this.hasLinkedEpub3 && this.$store.state.networkConnected
+      if (this.localLibraryItem?.media?.ebookFile && !preferLinkedEpub3) {
         // Has local ebook file
         this.$store.commit('showReader', { libraryItem: this.localLibraryItem, keepProgress: true })
       } else {
@@ -662,7 +667,7 @@ export default {
 
       console.log('Local folder', JSON.stringify(localFolder))
       let startDownloadMessage = `Start download for "${this.title}" with ${this.numTracks} audio track${this.numTracks == 1 ? '' : 's'} to folder ${localFolder.name}?`
-      if (!this.isIos && this.showRead) {
+      if (!this.isIos && this.ebookFile) {
         if (this.numTracks > 0) {
           startDownloadMessage = `Start download for "${this.title}" with ${this.numTracks} audio track${this.numTracks == 1 ? '' : 's'} and ebook file to folder ${localFolder.name}?`
         } else {

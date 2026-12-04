@@ -149,7 +149,7 @@ export default {
       return this._libraryItem.libraryId
     },
     hasEbook() {
-      return this.media.ebookFile
+      return this.media.ebookFile || this.media.ebookFormat || this._libraryItem.hasEpub3
     },
     numTracks() {
       return this.media.numTracks
@@ -317,7 +317,7 @@ export default {
       this.store.commit('globals/setShowUserCollectionsModal', true)
     },
     clickReadEBook() {
-      this.store.commit('showEReader', this.libraryItem)
+      this.store.commit('showReader', { libraryItem: this.libraryItem, keepProgress: true })
     },
     selectBtnClick() {
       if (this.processingBatch) return

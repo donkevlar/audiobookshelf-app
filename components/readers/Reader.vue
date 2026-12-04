@@ -287,7 +287,24 @@ export default {
       if (this.ebookFileId) {
         return this.selectedLibraryItem.libraryFiles.find((lf) => lf.ino === this.ebookFileId)
       }
-      return this.media.ebookFile
+      // Forked servers (v2.38.0+epub3.x): prefer the linked/effective EPUB3 served from /api/items/:id/epub3
+      if (this.useLinkedEpub3) {
+        return {
+          ...(this.selectedLibraryItem.epub3File || this.media.ebookFile || {}),
+          ebookFormat: 'epub',
+          isLinkedEpub3: true
+        }
+      }
+      if (this.media.ebookFile) return this.media.ebookFile
+      // Minified library items only include ebookFormat
+      if (this.media.ebookFormat) return { ebookFormat: this.media.ebookFormat }
+      return null
+    },
+    useLinkedEpub3() {
+      const item = this.selectedLibraryItem
+      if (!item || this.ebookFileId || item.isLocal) return false
+      if (this.media?.ebookFile?.isLocal || this.media?.ebookFile?.localFileId) return false
+      return !!(item.epub3File || item.hasEpub3)
     },
     ebookFormat() {
       if (!this.ebookFile) return null
@@ -330,6 +347,9 @@ export default {
 
       if (this.ebookFileId) {
         return `/api/items/${this.selectedLibraryItem.id}/ebook/${this.ebookFileId}`
+      }
+      if (this.ebookFile.isLinkedEpub3) {
+        return `/api/items/${this.selectedLibraryItem.id}/epub3`
       }
       return `/api/items/${this.selectedLibraryItem.id}/ebook`
     },
@@ -516,7 +536,7 @@ export default {
       this.initKeepScreenAwake()
     },
     unregisterListeners() {
-      this.$eventBus.$on('close-ebook', this.closeEvt)
+      this.$eventBus.$off('close-ebook', this.closeEvt)
       document.body.removeEventListener('touchstart', this.touchstart)
       document.body.removeEventListener('touchend', this.touchend)
       VolumeButtons.clearWatch().catch((error) => {
