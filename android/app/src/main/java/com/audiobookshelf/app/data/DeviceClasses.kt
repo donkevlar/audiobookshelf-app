@@ -136,7 +136,8 @@ data class DeviceInfo(
         var manufacturer: String,
         var model: String,
         var sdkVersion: Int,
-        var clientVersion: String
+        var clientVersion: String,
+        var clientName: String = "abs-plus"
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
