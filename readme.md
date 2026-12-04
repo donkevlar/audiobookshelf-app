@@ -2,7 +2,7 @@
   <img alt="Audiobookshelf Plus Logo" src="./static/Logo.png" width="128" />
   <h1>Audiobookshelf Plus Android App</h1>
   <p>
-    <a href="https://github.com/donkevlar/audiobookshelf-app/releases/latest">Download Latest APK</a>
+    <a href="https://github.com/donkevlar/audiobookshelf-plus-app/releases/latest">Download Latest APK</a>
     ·
     <a href="https://github.com/donkevlar/audiobookshelf-plus">Audiobookshelf Plus Server</a>
     ·
@@ -41,7 +41,7 @@
 
 Pre-built APKs are automatically published on every update via GitHub Actions:
 
-1. Open **[Releases → Latest](https://github.com/donkevlar/audiobookshelf-app/releases/latest)**
+1. Open **[Releases → Latest](https://github.com/donkevlar/audiobookshelf-plus-app/releases/latest)**
 2. Download **`audiobookshelf-plus-latest.apk`**
 3. Install on your Android device (allow installing unknown apps if prompted)
 4. Connect to your **[Audiobookshelf Plus Server](https://github.com/donkevlar/audiobookshelf-plus)** (or any standard Audiobookshelf server)

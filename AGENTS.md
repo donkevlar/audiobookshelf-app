@@ -1,7 +1,7 @@
-# AGENTS.md — `donkevlar/audiobookshelf-app` (Android / Capacitor Mobile Fork)
+# AGENTS.md — `donkevlar/audiobookshelf-plus-app` (Android / Capacitor Mobile Fork)
 
 ## 1. Repository Overview & Current State
-- **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-app.git`
+- **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-plus-app.git`
 - **App version / stack:** `0.14.2-beta` — Nuxt `^2.15.7` (static SPA), Capacitor `^7.0.0`, Tailwind `^3.4.1`, `epubjs` `0.3.88`, Android Kotlin/Java (Gradle 8.11.1, AGP 8.8.2, `compileSdk = 36`).
 - **Sibling repo:** Server fork at `c:\Users\kevin\audiobookshelf` (`donkevlar/audiobookshelf`, `v2.38.0+epub3.x`).
 - **Active branch:** `master` (forked off upstream `46fe8334`). **Do not push** unless explicitly asked.
