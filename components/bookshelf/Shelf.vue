@@ -13,9 +13,9 @@
       </template>
     </div>
 
-    <div v-if="!altViewEnabled" class="absolute text-center categoryPlacardtransform z-30 bottom-0.5 left-4 md:left-8 w-36 rounded-md" style="height: 18px">
-      <div class="w-full h-full flex items-center justify-center rounded-sm border shinyBlack">
-        <p class="transform text-xs">{{ label }}</p>
+    <div v-if="!altViewEnabled" class="absolute text-center categoryPlacardtransform z-30 bottom-0.5 left-4 md:left-8 min-w-36 max-w-[calc(100%-2rem)] rounded-md" style="height: 18px">
+      <div class="w-full h-full flex items-center justify-center rounded-sm border shinyBlack px-2 overflow-hidden">
+        <p class="transform text-xs truncate">{{ label }}</p>
       </div>
     </div>
     <div v-if="!altViewEnabled" class="w-full h-5 z-40 bookshelfDivider"></div>

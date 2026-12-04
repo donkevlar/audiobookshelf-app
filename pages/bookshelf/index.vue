@@ -326,11 +326,20 @@ export default {
         }
       })
     },
+    libraryUpdated(library) {
+      // Refresh shelves when the current library is updated on the server (e.g. Customize Home saved on web)
+      if (!library || library.id !== this.currentLibraryId || this.search) return
+      console.log(`[categories] library_updated for current library so refetching categories`)
+      this.lastServerFetch = 0
+      this.fetchCategories()
+    },
     initListeners() {
       this.$eventBus.$on('library-changed', this.libraryChanged)
+      this.$socket.on('library_updated', this.libraryUpdated)
     },
     removeListeners() {
       this.$eventBus.$off('library-changed', this.libraryChanged)
+      this.$socket.off('library_updated', this.libraryUpdated)
     }
   },
   async mounted() {

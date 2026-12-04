@@ -69,6 +69,7 @@ class ServerSocket extends EventEmitter {
     this.socket.on('user_updated', this.onUserUpdated.bind(this))
     this.socket.on('user_item_progress_updated', this.onUserItemProgressUpdated.bind(this))
     this.socket.on('playlist_added', this.onPlaylistAdded.bind(this))
+    this.socket.on('library_updated', this.onLibraryUpdated.bind(this))
     this.socket.io.on('reconnect_attempt', this.onReconnectAttempt.bind(this))
     this.socket.io.on('reconnect_error', this.onReconnectError.bind(this))
     this.socket.io.on('reconnect_failed', this.onReconnectFailed.bind(this))
@@ -136,6 +137,12 @@ class ServerSocket extends EventEmitter {
     console.log('[SOCKET] User Item Progress Updated', JSON.stringify(payload))
     this.$store.commit('user/updateUserMediaProgress', payload.data)
     this.emit('user_media_progress_updated', payload)
+  }
+
+  onLibraryUpdated(library) {
+    // Emitted when library settings change (incl. Customize Home shelves on forked servers)
+    console.log('[SOCKET] Library updated', library?.id)
+    this.emit('library_updated', library)
   }
 
   onPlaylistAdded() {
