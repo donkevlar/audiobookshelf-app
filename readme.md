@@ -3,7 +3,7 @@
   <h1>Audiobookshelf Plus Mobile App</h1>
 </div>
 
-**Audiobookshelf Plus** is an enhanced fork of the [Audiobookshelf Mobile App](https://github.com/advplyr/audiobookshelf-app) for Android & iOS, designed to pair with [Audiobookshelf Plus Server](https://github.com/donkevlar/audiobookshelf) while remaining 100% compatible with upstream Audiobookshelf servers.
+**Audiobookshelf Plus** is an enhanced fork of the [Audiobookshelf Mobile App](https://github.com/advplyr/audiobookshelf-app) for Android & iOS, designed to pair with [Audiobookshelf Plus Server](https://github.com/donkevlar/audiobookshelf-plus) while remaining 100% compatible with upstream Audiobookshelf servers.
 
 > [!NOTE]
 > **AI-Assisted Development Notice:** The additional features, UI enhancements, Android Auto customizations, and streaming optimizations introduced in this **Audiobookshelf Plus** fork were developed with the assistance of AI coding tools and reviewed/tested by the maintainer. Core app architecture remains based on upstream [Audiobookshelf App](https://github.com/advplyr/audiobookshelf-app).
