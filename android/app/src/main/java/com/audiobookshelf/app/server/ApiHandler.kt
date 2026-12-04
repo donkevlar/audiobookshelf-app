@@ -46,7 +46,11 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  private var defaultClient = OkHttpClient()
+  private var defaultClient =
+          OkHttpClient.Builder()
+                  .connectionPool(ConnectionPool(5, 60, TimeUnit.SECONDS))
+                  .retryOnConnectionFailure(true)
+                  .build()
   private var pingClient = OkHttpClient.Builder().callTimeout(3, TimeUnit.SECONDS).build()
   private var jacksonMapper = jacksonObjectMapper().enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS.mappedFeature())
   private var secureStorage = SecureStorage(ctx)

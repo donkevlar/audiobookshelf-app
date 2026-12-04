@@ -356,13 +356,21 @@ class PlaybackSession(
       val mimeType = audioTrack.mimeType
 
       val queueItem = getQueueItem(audioTrack) // Queue item used in exo player CastManager
-      val mediaItem =
+      val mediaItemBuilder =
               MediaItem.Builder()
                       .setUri(mediaUri)
                       .setTag(queueItem)
                       .setMediaMetadata(mediaMetadata)
                       .setMimeType(mimeType)
-                      .build()
+      if (!isLocal && isDirectPlay && !libraryItemId.isNullOrEmpty()) {
+        // Stable cross-session cache key so ExoPlayer SimpleCache reuses M4B moov atoms
+        // and recently streamed byte ranges across session UUIDs and app restarts.
+        val sizeHint = audioTrack.metadata?.size ?: 0L
+        mediaItemBuilder.setCustomCacheKey(
+                "abs_dp_${libraryItemId}_${episodeId ?: "book"}_${audioTrack.index}_$sizeHint"
+        )
+      }
+      val mediaItem = mediaItemBuilder.build()
       mediaItems.add(mediaItem)
     }
     return mediaItems

@@ -473,15 +473,19 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     currentPlayer = mPlayer
   }
 
+  private var directPlayRetryAttempted = false
+
   private fun initializeMPlayer() {
     val customLoadControl: LoadControl =
             DefaultLoadControl.Builder()
                     .setBufferDurationsMs(
-                            1000 * 20, // 20s min buffer
-                            1000 * 45, // 45s max buffer
-                            1000 * 5, // 5s playback start
-                            1000 * 20 // 20s playback rebuffer
+                            60_000,  // 60s min buffer (proactive refill for cellular/tunnels)
+                            300_000, // 5m max buffer (~2.5-5MB for audiobooks; fewer radio wakeups)
+                            1_500,   // 1.5s playback start (fast start & instant chapter skips)
+                            3_000    // 3s rebuffer recovery (down from 20s)
                     )
+                    .setBackBuffer(60_000, true) // 60s RAM back-buffer for instant 0-network rewinds
+                    .setPrioritizeTimeOverSizeThresholds(true)
                     .build()
 
     mPlayer =
@@ -589,7 +593,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
 
     if (mPlayer == currentPlayer) {
-      val mediaSource: MediaSource
+      val mediaSources: List<MediaSource>
 
       if (playbackSession.isLocal) {
         AbsLogger.info("PlayerNotificationService", "preparePlayer: Playing local item ${currentPlaybackSession?.mediaItemId}.")
@@ -604,12 +608,12 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           extractorsFactory.setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         }
 
-        mediaSource =
-                ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
-                        .createMediaSource(mediaItems[0])
+        val progressiveFactory = ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
+        mediaSources = mediaItems.map { progressiveFactory.createMediaSource(it) }
       } else if (!playbackSession.isHLS) {
         AbsLogger.info("PlayerNotificationService", "preparePlayer: Direct playing item ${currentPlaybackSession?.mediaItemId}.")
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        val httpDataSourceFactory = AudioStreamCache.buildHttpDataSourceFactory(channelId)
+        val cachedDataSourceFactory = AudioStreamCache.wrapWithCache(ctx, httpDataSourceFactory)
 
         val extractorsFactory = DefaultExtractorsFactory()
         extractorsFactory.setConstantBitrateSeekingEnabled(true)
@@ -620,36 +624,31 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           extractorsFactory.setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         }
 
-        dataSourceFactory.setUserAgent(channelId)
-        mediaSource =
-                ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
-                        .createMediaSource(mediaItems[0])
+        val progressiveFactory =
+                ProgressiveMediaSource.Factory(cachedDataSourceFactory, extractorsFactory)
+                        .setLoadErrorHandlingPolicy(AudiobookLoadErrorHandlingPolicy())
+        mediaSources = mediaItems.map { progressiveFactory.createMediaSource(it) }
       } else {
         AbsLogger.info("PlayerNotificationService", "preparePlayer: Playing HLS stream of item ${currentPlaybackSession?.mediaItemId}.")
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
-        dataSourceFactory.setUserAgent(channelId)
-        dataSourceFactory.setDefaultRequestProperties(
-                hashMapOf("Authorization" to "Bearer ${DeviceManager.token}")
-        )
-        mediaSource = HlsMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItems[0])
+        val httpDataSourceFactory =
+                AudioStreamCache.buildHttpDataSourceFactory(
+                        channelId,
+                        hashMapOf("Authorization" to "Bearer ${DeviceManager.token}")
+                )
+        val hlsFactory =
+                HlsMediaSource.Factory(httpDataSourceFactory)
+                        .setAllowChunklessPreparation(true)
+                        .setLoadErrorHandlingPolicy(AudiobookLoadErrorHandlingPolicy())
+        mediaSources = mediaItems.map { hlsFactory.createMediaSource(it) }
       }
-      mPlayer.setMediaSource(mediaSource)
 
-      // Add remaining media items if multi-track
-      if (mediaItems.size > 1) {
-        currentPlayer.addMediaItems(mediaItems.subList(1, mediaItems.size))
-        Log.d(tag, "currentPlayer total media items ${currentPlayer.mediaItemCount}")
-
-        val currentTrackIndex = playbackSession.getCurrentTrackIndex()
-        val currentTrackTime = playbackSession.getCurrentTrackTimeMs()
-        Log.d(
-                tag,
-                "currentPlayer current track index $currentTrackIndex & current track time $currentTrackTime"
-        )
-        currentPlayer.seekTo(currentTrackIndex, currentTrackTime)
-      } else {
-        currentPlayer.seekTo(playbackSession.currentTimeMs)
-      }
+      val startTrackIndex = if (mediaItems.size > 1) playbackSession.getCurrentTrackIndex() else 0
+      val startTrackTimeMs = if (mediaItems.size > 1) playbackSession.getCurrentTrackTimeMs() else playbackSession.currentTimeMs
+      Log.d(
+              tag,
+              "currentPlayer setting ${mediaSources.size} media source(s) at track=$startTrackIndex pos=${startTrackTimeMs}ms"
+      )
+      mPlayer.setMediaSources(mediaSources, startTrackIndex, startTrackTimeMs)
 
       Log.d(
               tag,
@@ -739,12 +738,53 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
   }
 
-  fun handlePlayerPlaybackError(errorMessage: String) {
-    // On error and was attempting to direct play - fallback to transcode
+  fun resetDirectPlayRetryState() {
+    directPlayRetryAttempted = false
+  }
+
+  fun handlePlayerPlaybackError(error: PlaybackException) {
+    val errorMessage = error.message ?: "Unknown Error"
+    // Distinguish transient network / expired-session errors from codec/format errors so
+    // cellular hiccups or server restarts recover with Direct Play instead of forcing transcode.
     currentPlaybackSession?.let { playbackSession ->
       if (playbackSession.isDirectPlay) {
+        val isNetworkOrIoError =
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+        val isExpiredSession404 =
+                (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode == 404
+
+        if ((isExpiredSession404 || isNetworkOrIoError) && !directPlayRetryAttempted) {
+          directPlayRetryAttempted = true
+          val savedCurrentTime = getCurrentTimeSeconds()
+          if (savedCurrentTime > 0) {
+            playbackSession.currentTime = savedCurrentTime
+          }
+          Log.w(tag, "Direct play IO/session error (code=${error.errorCode}, 404=$isExpiredSession404) - retrying direct play session before falling back to transcode")
+          val playItemRequestPayload = getPlayItemRequestPayload(false)
+          val libraryItemId = playbackSession.libraryItemId ?: ""
+          val episodeId = playbackSession.episodeId
+          mediaProgressSyncer.stop(false) {
+            apiHandler.playLibraryItem(libraryItemId, episodeId, playItemRequestPayload) {
+              if (it == null) {
+                clientEventEmitter?.onPlaybackFailed(errorMessage)
+                closePlayback(true)
+              } else {
+                if (savedCurrentTime > 0 && it.currentTime < savedCurrentTime) {
+                  it.currentTime = savedCurrentTime
+                }
+                Handler(Looper.getMainLooper()).post { preparePlayer(it, true, null) }
+              }
+            }
+          }
+          return
+        }
+
         val playItemRequestPayload = getPlayItemRequestPayload(true)
-        Log.d(tag, "Fallback to transcode $playItemRequestPayload.mediaPlayer")
+        Log.d(tag, "Fallback to transcode ${playItemRequestPayload.mediaPlayer} (errorCode=${error.errorCode})")
 
         val libraryItemId = playbackSession.libraryItemId ?: "" // Must be true since direct play
         val episodeId = playbackSession.episodeId

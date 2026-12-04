@@ -19,8 +19,8 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
 
   override fun onPlayerError(error: PlaybackException) {
     val errorMessage = error.message ?: "Unknown Error"
-    Log.e(tag, "onPlayerError $errorMessage")
-    playerNotificationService.handlePlayerPlaybackError(errorMessage) // If was direct playing session, fallback to transcode
+    Log.e(tag, "onPlayerError (code=${error.errorCode}) $errorMessage", error)
+    playerNotificationService.handlePlayerPlaybackError(error)
   }
 
   override fun onPositionDiscontinuity(
@@ -152,6 +152,7 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
 
       if (playerNotificationService.currentPlayer.playbackState == Player.STATE_READY) {
         Log.d(tag, "STATE_READY : " + playerNotificationService.currentPlayer.duration)
+        playerNotificationService.resetDirectPlayRetryState()
 
         if (lastPauseTime == 0L) {
           lastPauseTime = -1
