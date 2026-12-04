@@ -456,7 +456,9 @@ data class LibraryItemSearchResultType(
   use=JsonTypeInfo.Id.NAME,
   property = "type",
   include = JsonTypeInfo.As.PROPERTY,
-  visible = true
+  visible = true,
+  // Unknown shelf types (e.g. "collections" from newer/forked servers) must not crash parsing
+  defaultImpl = LibraryShelfUnknownEntity::class
 )
 @JsonSubTypes(
   JsonSubTypes.Type(LibraryShelfBookEntity::class, name = "book"),
@@ -511,4 +513,13 @@ data class LibraryShelfPodcastEntity(
   override val total: Int,
   override val type: String,
   val entities: List<LibraryItem>?
+) :  LibraryShelfType(id, label, total, type)
+
+// Fallback for shelf types this app does not understand; entities are ignored
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class LibraryShelfUnknownEntity(
+  override val id: String = "",
+  override val label: String = "",
+  override val total: Int = 0,
+  override val type: String = "unknown"
 ) :  LibraryShelfType(id, label, total, type)

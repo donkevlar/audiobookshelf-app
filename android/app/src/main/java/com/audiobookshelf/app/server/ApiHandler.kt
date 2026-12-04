@@ -442,8 +442,13 @@ class ApiHandler(var ctx:Context) {
         val items = mutableListOf<LibraryShelfType>()
         val array = it.getJSONArray("value")
         for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryShelfType>(array.get(i).toString())
-          items.add(item)
+          try {
+            val item = jacksonMapper.readValue<LibraryShelfType>(array.get(i).toString())
+            items.add(item)
+          } catch (e: Exception) {
+            // Skip shelves that fail to parse instead of dropping all shelves
+            Log.e(tag, "getLibraryPersonalized: failed to parse shelf $i", e)
+          }
         }
         cb(items)
       }
