@@ -237,6 +237,19 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
           }
           else if (shelf.id == "continue-reading") return@map
           else if (shelf.id == "continue-series") return@map
+          else {
+            // Custom Home shelves (dynamic filtered rows & specific collection rows)
+            val bookShelf = shelf as LibraryShelfBookEntity
+            val playableEntities = bookShelf.entities?.filter { it.checkHasTracks() }
+            if (!playableEntities.isNullOrEmpty()) {
+              if (!cachedLibraryRecentShelves.containsKey(libraryId)) {
+                cachedLibraryRecentShelves[libraryId] = mutableListOf()
+              }
+              if (cachedLibraryRecentShelves[libraryId]?.find { it.id == shelf.id } == null) {
+                cachedLibraryRecentShelves[libraryId]!!.add(bookShelf)
+              }
+            }
+          }
           shelf as LibraryShelfBookEntity
         } else if (shelf.type == "series") {
           if (shelf.id == "recent-series") {
@@ -602,6 +615,18 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
       return
     }
     for (shelf in cachedLibraryRecentShelves[libraryId]!!) {
+      if (shelf.id == type) {
+        cb(shelf)
+        return
+      }
+    }
+    for (shelf in cachedLibraryRecentShelves[libraryId]!!) {
+      if (shelf.type == type.lowercase() && (shelf.type != "book" || shelf.id == "recently-added")) {
+        cb(shelf)
+        return
+      }
+    }
+    for (shelf in cachedLibraryRecentShelves[libraryId]!!) {
       if (shelf.type == type.lowercase()) {
         cb(shelf)
         return
@@ -928,7 +953,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
               serverLibraryItems.add(libraryItem)
             }
             val progress = serverUserMediaProgress.find { it.libraryItemId == libraryItem.id }
-            val localLibraryItem = DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+            val localLibraryItem = DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(libraryItem.id)
             libraryItem.localLibraryItemId = localLibraryItem?.id
             val description = libraryItem.getMediaDescription(progress, ctx, null, null, "Books (${serverLibrary?.name})")
             MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
@@ -963,7 +988,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
     if (serverLibraryItems.isNotEmpty()) {
       return serverLibraryItems[0]
     } else {
-      val localBooks = DeviceManager.dbManager.getLocalLibraryItems("book")
+      val localBooks = DeviceManager.dbManager.getLocalLibraryItems("book").filter { it.media.getAudioTracks().isNotEmpty() }
       return if (localBooks.isNotEmpty()) return localBooks[0] else null
     }
   }

@@ -52,6 +52,16 @@ class DbManager {
     return getLocalLibraryItems().find { it.libraryItemId == libraryItemId }
   }
 
+  /**
+   * Returns the matching local library item only if it contains playable audio
+   * (excludes ebook/EPUB3-only downloads so Android Auto never marks them as downloaded audiobooks).
+   */
+  fun getLocalPlayableLibraryItemByLId(libraryItemId: String): LocalLibraryItem? {
+    val item = getLocalLibraryItemByLId(libraryItemId) ?: return null
+    if (item.mediaType == "podcast") return item
+    return if (item.media.getAudioTracks().isNotEmpty()) item else null
+  }
+
   fun getLocalLibraryItem(localLibraryItemId: String): LocalLibraryItem? {
     return Paper.book("localLibraryItems").read(localLibraryItemId)
   }

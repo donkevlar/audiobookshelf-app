@@ -1558,7 +1558,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
             // to show download icon
             val localLibraryItem =
-                    DeviceManager.dbManager.getLocalLibraryItemByLId(
+                    DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(
                             itemInProgress.libraryItemWrapper.id
                     )
             localLibraryItem?.let { lli ->
@@ -1588,7 +1588,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                     }
 
             val localLibraryItem =
-                    DeviceManager.dbManager.getLocalLibraryItemByLId(
+                    DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(
                             itemInProgress.libraryItemWrapper.id
                     )
             (itemInProgress.libraryItemWrapper as LibraryItem).localLibraryItemId =
@@ -1778,11 +1778,14 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           val children: MutableList<MediaBrowserCompat.MediaItem> = mutableListOf()
           for (shelf in availableShelfs) {
             if (shelf.type == "book") {
+              val isCustomShelf = shelf.id != "recently-added"
+              val shelfTitle = if (isCustomShelf && shelf.label.isNotBlank()) shelf.label else "Books"
+              val shelfMediaId = if (isCustomShelf) "${parentMediaId}__${shelf.id}" else "${parentMediaId}__BOOK"
               children.add(
                       MediaBrowserCompat.MediaItem(
                               MediaDescriptionCompat.Builder()
-                                      .setTitle("Books")
-                                      .setMediaId("${parentMediaId}__BOOK")
+                                      .setTitle(shelfTitle)
+                                      .setMediaId(shelfMediaId)
                                       .setIconUri(
                                               getUriToDrawable(
                                                       ctx,
@@ -1848,13 +1851,13 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           } else {
             if (shelf.type == "book") {
               val children =
-                      (shelf as LibraryShelfBookEntity).entities?.map { libraryItem ->
+                      (shelf as LibraryShelfBookEntity).entities?.filter { it.checkHasTracks() }?.map { libraryItem ->
                         val progress =
                                 mediaManager.serverUserMediaProgress.find {
                                   it.libraryItemId == libraryItem.id
                                 }
                         val localLibraryItem =
-                                DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+                                DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(libraryItem.id)
                         libraryItem.localLibraryItemId = localLibraryItem?.id
                         val description =
                                 libraryItem.getMediaDescription(progress, ctx, null, false)
@@ -2053,7 +2056,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                               it.libraryItemId == libraryItem.id
                             }
                     val localLibraryItem =
-                            DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+                            DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(libraryItem.id)
                     libraryItem.localLibraryItemId = localLibraryItem?.id
                     val description = libraryItem.getMediaDescription(progress, ctx, null, true)
                     MediaBrowserCompat.MediaItem(
@@ -2147,7 +2150,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                               it.libraryItemId == libraryItem.id
                             }
                     val localLibraryItem =
-                            DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+                            DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(libraryItem.id)
                     libraryItem.localLibraryItemId = localLibraryItem?.id
                     if (libraryItem.collapsedSeries != null) {
                       val description =
@@ -2185,7 +2188,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                               it.libraryItemId == libraryItem.id
                             }
                     val localLibraryItem =
-                            DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+                            DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(libraryItem.id)
                     libraryItem.localLibraryItemId = localLibraryItem?.id
                     val description = libraryItem.getMediaDescription(progress, ctx, null, true)
                     if (libraryItem.collapsedSeries != null) {
@@ -2228,7 +2231,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                               it.libraryItemId == libraryItem.id
                             }
                     val localLibraryItem =
-                            DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+                            DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(libraryItem.id)
                     libraryItem.localLibraryItemId = localLibraryItem?.id
                     val description = libraryItem.getMediaDescription(progress, ctx)
                     MediaBrowserCompat.MediaItem(
@@ -2249,7 +2252,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                               it.libraryItemId == libraryItem.id
                             }
                     val localLibraryItem =
-                            DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+                            DeviceManager.dbManager.getLocalPlayableLibraryItemByLId(libraryItem.id)
                     libraryItem.localLibraryItemId = localLibraryItem?.id
                     val description = libraryItem.getMediaDescription(progress, ctx)
                     MediaBrowserCompat.MediaItem(
