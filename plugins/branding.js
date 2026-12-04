@@ -3,7 +3,9 @@ export const DEFAULT_BRANDING = {
   subtitle: null,
   logoUrl: null,
   colorScheme: 'default',
-  customColors: null
+  customColors: null,
+  allowUserColorOverride: true,
+  allowUserHomeShelves: true
 }
 
 export const BRANDING_PRESETS = [
@@ -71,6 +73,72 @@ export const BRANDING_PRESETS = [
       primary: '#161826',
       secondary: '#1c1e2e',
       accent: '#919cf9'
+    }
+  },
+  {
+    id: 'oled-obsidian',
+    name: 'OLED Obsidian',
+    description: 'Pure black OLED canvas with crisp electric cyan',
+    colors: {
+      bg: '#0c0c0e',
+      primary: '#000000',
+      secondary: '#141418',
+      accent: '#22d3ee'
+    }
+  },
+  {
+    id: 'crimson-velvet',
+    name: 'Crimson Velvet',
+    description: 'Deep burgundy velvet with warm rose coral',
+    colors: {
+      bg: '#28181c',
+      primary: '#180d10',
+      secondary: '#201216',
+      accent: '#fb7185'
+    }
+  },
+  {
+    id: 'amber-library',
+    name: 'Amber Library',
+    description: 'Warm mahogany study with golden candlelight',
+    colors: {
+      bg: '#261f16',
+      primary: '#17120c',
+      secondary: '#1f1810',
+      accent: '#fbbf24'
+    }
+  },
+  {
+    id: 'ocean-abyss',
+    name: 'Ocean Abyss',
+    description: 'Deep marine teal with luminous turquoise',
+    colors: {
+      bg: '#13262e',
+      primary: '#0a181e',
+      secondary: '#0f2027',
+      accent: '#2dd4bf'
+    }
+  },
+  {
+    id: 'royal-plum',
+    name: 'Royal Plum',
+    description: 'Rich aubergine velvet with soft lavender lilac',
+    colors: {
+      bg: '#251b2e',
+      primary: '#17101f',
+      secondary: '#1e1526',
+      accent: '#c084fc'
+    }
+  },
+  {
+    id: 'solarized-dark',
+    name: 'Solarized Dark',
+    description: 'Classic Solarized precision slate with cyan accent',
+    colors: {
+      bg: '#073642',
+      primary: '#002b36',
+      secondary: '#04313d',
+      accent: '#2aa198'
     }
   }
 ]
@@ -177,8 +245,27 @@ export function extractBrandingFromServerSettings(settings) {
     subtitle: settings.brandingSubtitle || null,
     logoUrl: settings.brandingLogoUrl || null,
     colorScheme: settings.brandingColorScheme || 'default',
-    customColors: settings.brandingCustomColors || null
+    customColors: settings.brandingCustomColors || null,
+    allowUserColorOverride: settings.brandingAllowUserColorOverride !== false,
+    allowUserHomeShelves: settings.allowUserHomeShelves !== false
   }
+}
+
+export function resolveEffectiveBranding(serverBranding, user) {
+  const base = {
+    ...DEFAULT_BRANDING,
+    ...(serverBranding || {})
+  }
+  const isAdmin = user?.type === 'root' || user?.type === 'admin'
+  const canOverride = base.allowUserColorOverride !== false || isAdmin
+  if (canOverride && user?.brandingColorScheme) {
+    return {
+      ...base,
+      colorScheme: user.brandingColorScheme,
+      customColors: user.brandingColorScheme === 'custom' ? user.brandingCustomColors || null : null
+    }
+  }
+  return base
 }
 
 function getActiveTheme() {
@@ -282,6 +369,7 @@ export default ({ store }, inject) => {
     BRANDING_PRESETS,
     resolveLogoUrl: resolveBrandingLogoUrl,
     extractFromServerSettings: extractBrandingFromServerSettings,
+    resolveEffectiveBranding,
 
     apply(branding, serverAddress = null, { persist = true } = {}) {
       const merged = {
@@ -308,9 +396,21 @@ export default ({ store }, inject) => {
       }
     },
 
-    applyFromServerSettings(serverSettings, serverAddress = null) {
+    applyFromServerSettings(serverSettings, serverAddress = null, user = null) {
       const extracted = extractBrandingFromServerSettings(serverSettings)
-      this.apply(extracted, serverAddress)
+      const effective = resolveEffectiveBranding(extracted, user || store?.state?.user?.user)
+      this.apply(effective, serverAddress)
+    },
+
+    reapplyFromStore() {
+      const serverSettings = store?.state?.serverSettings
+      if (!serverSettings) {
+        this.reapply()
+        return
+      }
+      const serverAddress = store?.getters['user/getServerAddress'] || null
+      const user = store?.state?.user?.user || null
+      this.applyFromServerSettings(serverSettings, serverAddress, user)
     },
 
     reapply() {

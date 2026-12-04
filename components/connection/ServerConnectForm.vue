@@ -909,7 +909,7 @@ export default {
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
-      this.$branding.applyFromServerSettings(serverSettings, serverConnectionConfig.address)
+      this.$branding.applyFromServerSettings(serverSettings, serverConnectionConfig.address, user)
 
       this.$socket.connect(this.serverConfig.address, this.serverConfig.token)
       this.$router.replace('/bookshelf')

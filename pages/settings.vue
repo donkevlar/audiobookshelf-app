@@ -34,6 +34,127 @@
       </div>
     </div>
 
+    <!-- Color Theme (connected to server & allowed) -->
+    <div v-if="showColorThemeSection" class="mt-4 p-3 rounded-lg bg-primary/50 border border-border">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div>
+          <p class="text-sm font-semibold text-fg">Color Theme</p>
+          <p v-if="theme !== 'dark'" class="text-xxs text-fg-muted mt-0.5">Surface colors apply in Dark theme; accent color applies in all themes.</p>
+        </div>
+        <div v-if="userIsAdminOrUp" class="inline-flex rounded-md bg-bg p-0.5 border border-border shrink-0">
+          <button
+            type="button"
+            class="px-2.5 py-1 text-xs font-medium rounded transition-colors"
+            :class="colorThemeScope === 'user' ? 'bg-warning/20 text-warning border border-warning/50' : 'text-fg-muted'"
+            @click="setColorThemeScope('user')"
+          >
+            My Theme
+          </button>
+          <button
+            type="button"
+            class="px-2.5 py-1 text-xs font-medium rounded transition-colors"
+            :class="colorThemeScope === 'global' ? 'bg-warning/20 text-warning border border-warning/50' : 'text-fg-muted'"
+            @click="setColorThemeScope('global')"
+          >
+            Server Default
+          </button>
+        </div>
+      </div>
+
+      <!-- Use Server Default option (My Theme mode only) -->
+      <button
+        v-if="colorThemeScope === 'user'"
+        type="button"
+        class="w-full mb-2.5 p-2.5 rounded-lg border text-left flex items-center justify-between transition-colors"
+        :class="colorScheme === 'server-default' ? 'border-warning bg-warning/15' : 'border-border bg-bg/60'"
+        @click="selectColorScheme('server-default')"
+      >
+        <div class="min-w-0 pr-2">
+          <p class="text-xs font-semibold text-fg truncate">Use Server Default</p>
+          <p class="text-xxs text-fg-muted truncate">{{ serverDefaultPresetLabel }}</p>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: serverDefaultPalette.bg }" />
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: serverDefaultPalette.primary }" />
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: serverDefaultPalette.secondary }" />
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: serverDefaultPalette.accent }" />
+        </div>
+      </button>
+
+      <!-- 2-column grid of all 12 presets -->
+      <div class="grid grid-cols-2 gap-2">
+        <button
+          v-for="preset in brandingPresets"
+          :key="preset.id"
+          type="button"
+          class="p-2.5 rounded-lg border text-left transition-colors flex flex-col justify-between"
+          :class="colorScheme === preset.id ? 'border-warning bg-warning/15' : 'border-border bg-bg/60'"
+          @click="selectColorScheme(preset.id)"
+        >
+          <div class="flex items-center gap-1 mb-1.5">
+            <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: preset.colors.bg }" />
+            <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: preset.colors.primary }" />
+            <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: preset.colors.secondary }" />
+            <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: preset.colors.accent }" />
+          </div>
+          <p class="text-xs font-semibold text-fg leading-tight truncate">{{ preset.name }}</p>
+        </button>
+      </div>
+
+      <!-- Custom palette option -->
+      <button
+        type="button"
+        class="w-full mt-2 p-2.5 rounded-lg border text-left flex items-center justify-between transition-colors"
+        :class="colorScheme === 'custom' ? 'border-warning bg-warning/15' : 'border-border bg-bg/60'"
+        @click="selectColorScheme('custom')"
+      >
+        <div>
+          <p class="text-xs font-semibold text-fg">Custom</p>
+          <p class="text-xxs text-fg-muted">Pick your own surface and accent colors</p>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: customColors.bg }" />
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: customColors.primary }" />
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: customColors.secondary }" />
+          <span class="w-4 h-4 rounded-full border border-white/20" :style="{ backgroundColor: customColors.accent }" />
+        </div>
+      </button>
+
+      <!-- Custom 4-color pickers -->
+      <div v-if="colorScheme === 'custom'" class="grid grid-cols-2 gap-2 mt-2.5 p-2.5 rounded-lg bg-bg/80 border border-border">
+        <label v-for="field in customColorFields" :key="field.key" class="flex items-center gap-2 cursor-pointer">
+          <input
+            v-model="customColors[field.key]"
+            type="color"
+            class="w-8 h-8 rounded border border-border bg-transparent cursor-pointer shrink-0 p-0"
+            @input="onCustomColorInput"
+          />
+          <div class="min-w-0">
+            <p class="text-xs font-medium text-fg leading-tight">{{ field.label }}</p>
+            <p class="text-xxs font-mono text-fg-muted uppercase">{{ customColors[field.key] }}</p>
+          </div>
+        </label>
+      </div>
+
+      <!-- Admin-only toggle in Server Default mode -->
+      <div v-if="colorThemeScope === 'global' && userIsAdminOrUp" class="flex items-center pt-3 mt-3 border-t border-border" @click="toggleAllowUserColorOverride">
+        <div class="w-10 flex justify-center shrink-0">
+          <ui-toggle-switch v-model="allowUserColorOverrideSetting" class="pointer-events-none" />
+        </div>
+        <p class="pl-3 text-xs text-fg">Allow users to choose their own color theme</p>
+      </div>
+
+      <!-- Save / Reset actions -->
+      <div class="flex items-center justify-end gap-2 mt-3 pt-2.5 border-t border-border">
+        <ui-btn v-if="hasUnsavedColorPreview" small color="primary" :disabled="savingColorTheme" @click="resetColorThemePreview">
+          Reset
+        </ui-btn>
+        <ui-btn small color="success" :loading="savingColorTheme" :disabled="savingColorTheme || !hasColorThemeChanges" @click="saveColorTheme">
+          Save
+        </ui-btn>
+      </div>
+    </div>
+
     <!-- Playback settings -->
     <p class="uppercase text-xs font-semibold text-fg-muted mb-2 mt-10">{{ $strings.HeaderPlaybackSettings }}</p>
     <div class="py-3 flex items-center">
@@ -194,6 +315,7 @@
 <script>
 import { Dialog } from '@capacitor/dialog'
 import jumpLabelMixin from '@/mixins/jumpLabel'
+import { BRANDING_PRESETS, extractBrandingFromServerSettings, getPresetById, resolvePalette } from '@/plugins/branding'
 
 export default {
   mixins: [jumpLabelMixin],
@@ -234,6 +356,23 @@ export default {
       },
       theme: 'dark',
       lockCurrentOrientation: false,
+      colorThemeScope: 'user',
+      colorScheme: 'server-default',
+      customColors: {
+        bg: '#373838',
+        primary: '#232323',
+        secondary: '#2e2e2e',
+        accent: '#1ad691'
+      },
+      allowUserColorOverrideSetting: true,
+      savingColorTheme: false,
+      hasUnsavedColorPreview: false,
+      customColorFields: [
+        { key: 'bg', label: 'Background' },
+        { key: 'primary', label: 'Primary' },
+        { key: 'secondary', label: 'Secondary' },
+        { key: 'accent', label: 'Accent' }
+      ],
       settingInfo: {
         disableShakeToResetSleepTimer: {
           name: this.$strings.LabelDisableShakeToReset,
@@ -349,6 +488,54 @@ export default {
     }
   },
   computed: {
+    user() {
+      return this.$store.state.user.user
+    },
+    userIsAdminOrUp() {
+      return this.$store.getters['user/getIsAdminOrUp']
+    },
+    serverSettings() {
+      return this.$store.state.serverSettings
+    },
+    allowUserColorOverride() {
+      return this.serverSettings?.brandingAllowUserColorOverride !== false
+    },
+    showColorThemeSection() {
+      return !!this.user && !!this.serverSettings && (this.allowUserColorOverride || this.userIsAdminOrUp)
+    },
+    brandingPresets() {
+      return BRANDING_PRESETS
+    },
+    serverDefaultBranding() {
+      return extractBrandingFromServerSettings(this.serverSettings)
+    },
+    serverDefaultPalette() {
+      return resolvePalette(this.serverDefaultBranding)
+    },
+    serverDefaultPresetLabel() {
+      const scheme = this.serverDefaultBranding.colorScheme || 'default'
+      if (scheme === 'custom') return 'Custom server palette'
+      return getPresetById(scheme).name
+    },
+    hasColorThemeChanges() {
+      if (this.colorThemeScope === 'user') {
+        const savedScheme = this.user?.brandingColorScheme || 'server-default'
+        if (this.colorScheme !== savedScheme) return true
+        if (this.colorScheme === 'custom') {
+          const savedCustom = this.user?.brandingCustomColors || {}
+          return ['bg', 'primary', 'secondary', 'accent'].some((k) => (this.customColors[k] || '').toLowerCase() !== (savedCustom[k] || '').toLowerCase())
+        }
+        return false
+      }
+      const savedScheme = this.serverSettings?.brandingColorScheme || 'default'
+      const savedAllow = this.serverSettings?.brandingAllowUserColorOverride !== false
+      if (this.colorScheme !== savedScheme || this.allowUserColorOverrideSetting !== savedAllow) return true
+      if (this.colorScheme === 'custom') {
+        const savedCustom = this.serverSettings?.brandingCustomColors || {}
+        return ['bg', 'primary', 'secondary', 'accent'].some((k) => (this.customColors[k] || '').toLowerCase() !== (savedCustom[k] || '').toLowerCase())
+      }
+      return false
+    },
     // This is flipped because alt view was the default until v0.9.61-beta
     enableBookshelfView: {
       get() {
@@ -546,6 +733,128 @@ export default {
       document.documentElement.dataset.theme = theme
       this.$localStore.setTheme(theme)
     },
+    loadColorThemeForm() {
+      const baseDefaults = BRANDING_PRESETS[0].colors
+      if (this.colorThemeScope === 'global' && this.userIsAdminOrUp) {
+        const serverScheme = this.serverSettings?.brandingColorScheme || 'default'
+        this.colorScheme = serverScheme
+        this.allowUserColorOverrideSetting = this.serverSettings?.brandingAllowUserColorOverride !== false
+        const sourceColors = serverScheme === 'custom' && this.serverSettings?.brandingCustomColors ? this.serverSettings.brandingCustomColors : getPresetById(serverScheme).colors
+        this.customColors = {
+          bg: sourceColors.bg || baseDefaults.bg,
+          primary: sourceColors.primary || baseDefaults.primary,
+          secondary: sourceColors.secondary || baseDefaults.secondary,
+          accent: sourceColors.accent || baseDefaults.accent
+        }
+      } else {
+        this.colorThemeScope = 'user'
+        const userScheme = this.user?.brandingColorScheme || 'server-default'
+        this.colorScheme = userScheme
+        let sourceColors = this.serverDefaultPalette
+        if (userScheme === 'custom' && this.user?.brandingCustomColors) {
+          sourceColors = this.user.brandingCustomColors
+        } else if (userScheme !== 'server-default' && userScheme !== 'custom') {
+          sourceColors = getPresetById(userScheme).colors
+        }
+        this.customColors = {
+          bg: sourceColors.bg || baseDefaults.bg,
+          primary: sourceColors.primary || baseDefaults.primary,
+          secondary: sourceColors.secondary || baseDefaults.secondary,
+          accent: sourceColors.accent || baseDefaults.accent
+        }
+      }
+      this.hasUnsavedColorPreview = false
+    },
+    setColorThemeScope(scope) {
+      if (this.colorThemeScope === scope) return
+      if (this.hasUnsavedColorPreview) {
+        this.$branding.reapplyFromStore()
+      }
+      this.colorThemeScope = scope
+      this.loadColorThemeForm()
+    },
+    selectColorScheme(schemeId) {
+      this.colorScheme = schemeId
+      if (schemeId !== 'custom' && schemeId !== 'server-default') {
+        const presetColors = getPresetById(schemeId).colors
+        this.customColors = { ...presetColors }
+      }
+      this.previewColorTheme()
+    },
+    onCustomColorInput() {
+      if (this.colorScheme !== 'custom') {
+        this.colorScheme = 'custom'
+      }
+      this.previewColorTheme()
+    },
+    toggleAllowUserColorOverride() {
+      this.allowUserColorOverrideSetting = !this.allowUserColorOverrideSetting
+    },
+    previewColorTheme() {
+      const serverBranding = this.serverDefaultBranding
+      const serverAddress = this.$store.getters['user/getServerAddress']
+      if (this.colorThemeScope === 'user' && this.colorScheme === 'server-default') {
+        this.$branding.apply(serverBranding, serverAddress, { persist: false })
+      } else {
+        this.$branding.apply(
+          {
+            ...serverBranding,
+            colorScheme: this.colorScheme,
+            customColors: this.colorScheme === 'custom' ? { ...this.customColors } : null
+          },
+          serverAddress,
+          { persist: false }
+        )
+      }
+      this.hasUnsavedColorPreview = true
+    },
+    resetColorThemePreview() {
+      this.$branding.reapplyFromStore()
+      this.loadColorThemeForm()
+    },
+    async saveColorTheme() {
+      if (this.savingColorTheme) return
+      this.savingColorTheme = true
+      try {
+        if (this.colorThemeScope === 'global' && this.userIsAdminOrUp) {
+          const payload = {
+            brandingColorScheme: this.colorScheme,
+            brandingCustomColors: this.colorScheme === 'custom' ? { ...this.customColors } : null,
+            brandingAllowUserColorOverride: this.allowUserColorOverrideSetting
+          }
+          const res = await this.$nativeHttp.patch('/api/settings', payload)
+          if (res?.serverSettings) {
+            this.$store.commit('setServerSettings', res.serverSettings)
+          }
+          this.hasUnsavedColorPreview = false
+          this.$branding.reapplyFromStore()
+          this.loadColorThemeForm()
+          this.$toast.success('Server default color theme saved')
+        } else {
+          const payload =
+            this.colorScheme === 'server-default'
+              ? { colorScheme: null, customColors: null }
+              : {
+                  colorScheme: this.colorScheme,
+                  customColors: this.colorScheme === 'custom' ? { ...this.customColors } : null
+                }
+          const res = await this.$nativeHttp.patch('/api/me/branding', payload)
+          if (res?.user) {
+            this.$store.commit('user/setUser', res.user)
+          }
+          this.hasUnsavedColorPreview = false
+          this.$branding.reapplyFromStore()
+          this.loadColorThemeForm()
+          this.$toast.success('Color theme saved')
+        }
+      } catch (error) {
+        console.error('Failed to save color theme', error)
+        const msg = error?.message || 'Failed to save color theme'
+        this.$toast.error(msg)
+      } finally {
+        this.savingColorTheme = false
+      }
+    },
     autoSleepTimerTimeUpdated(val) {
       if (!val) return // invalid times return falsy
       this.saveSettings()
@@ -690,11 +999,31 @@ export default {
       this.deviceData = await this.$db.getDeviceData()
       this.$store.commit('setDeviceData', this.deviceData)
       this.setDeviceSettings()
+      if (this.showColorThemeSection) {
+        this.loadColorThemeForm()
+      }
       this.loading = false
+    }
+  },
+  watch: {
+    user() {
+      if (this.showColorThemeSection && !this.hasUnsavedColorPreview) {
+        this.loadColorThemeForm()
+      }
+    },
+    serverSettings() {
+      if (this.showColorThemeSection && !this.hasUnsavedColorPreview) {
+        this.loadColorThemeForm()
+      }
     }
   },
   mounted() {
     this.init()
+  },
+  beforeDestroy() {
+    if (this.hasUnsavedColorPreview) {
+      this.$branding.reapplyFromStore()
+    }
   }
 }
 </script>

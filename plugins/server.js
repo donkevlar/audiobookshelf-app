@@ -132,6 +132,13 @@ class ServerSocket extends EventEmitter {
 
   onUserUpdated(data) {
     console.log('[SOCKET] User updated', data)
+    if (data?.id && this.$store.state.user?.user?.id == data.id) {
+      this.$store.commit('user/setUser', data)
+      const branding = this.$branding || this.$store.$branding
+      if (branding && this.$store.state.serverSettings) {
+        branding.reapplyFromStore()
+      }
+    }
     this.emit('user_updated', data)
   }
 
