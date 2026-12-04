@@ -89,6 +89,10 @@ object DeviceManager {
       deviceData.deviceSettings?.androidAutoBrowseSeriesSequenceOrder =
               AndroidAutoBrowseSeriesSequenceOrderSetting.ASC
     }
+    if (deviceData.deviceSettings?.androidAutoBrowseTabs.isNullOrEmpty()) {
+      deviceData.deviceSettings?.androidAutoBrowseTabs =
+              listOf("continue", "recent", "libraries", "downloads")
+    }
   }
 
   /**

@@ -173,7 +173,8 @@ data class DeviceSettings(
         var streamingUsingCellular: StreamingUsingCellularSetting,
         var androidAutoBrowseLimitForGrouping: Int,
         var androidAutoBrowseSeriesSequenceOrder: AndroidAutoBrowseSeriesSequenceOrderSetting,
-        var showChapterProgress: Boolean = false
+        var showChapterProgress: Boolean = false,
+        var androidAutoBrowseTabs: List<String>? = listOf("continue", "recent", "libraries", "downloads")
 ) {
   companion object {
     // Static method to get default device settings
@@ -203,7 +204,8 @@ data class DeviceSettings(
               streamingUsingCellular = StreamingUsingCellularSetting.ALWAYS,
               androidAutoBrowseLimitForGrouping = 100,
               androidAutoBrowseSeriesSequenceOrder = AndroidAutoBrowseSeriesSequenceOrderSetting.ASC,
-              showChapterProgress = false
+              showChapterProgress = false,
+              androidAutoBrowseTabs = listOf("continue", "recent", "libraries", "downloads")
       )
     }
   }

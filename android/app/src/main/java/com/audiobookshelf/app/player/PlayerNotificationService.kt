@@ -1666,7 +1666,14 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
         AbsLogger.info(tag, "onLoadChildren: Android auto data loaded")
         result.sendResult(children as MutableList<MediaBrowserCompat.MediaItem>?)
       }
-    } else if (parentMediaId == LIBRARIES_ROOT || parentMediaId == RECENTLY_ROOT)
+    } else if (
+            parentMediaId == LIBRARIES_ROOT ||
+                    parentMediaId == RECENTLY_ROOT ||
+                    parentMediaId == SERIES_ROOT ||
+                    parentMediaId == AUTHORS_ROOT ||
+                    parentMediaId == COLLECTIONS_ROOT ||
+                    parentMediaId == DISCOVER_ROOT
+    )
     {
       Log.d(tag, "First load done: $firstLoadDone")
       if (!firstLoadDone)

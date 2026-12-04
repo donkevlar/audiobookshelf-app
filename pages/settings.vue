@@ -300,6 +300,89 @@
           <ui-text-input :value="androidAutoBrowseSeriesSequenceOrderOption" readonly append-icon="expand_more" style="max-width: 200px" />
         </div>
       </div>
+
+      <!-- Android Auto Customized Tabs -->
+      <div class="py-3">
+        <div class="flex items-center justify-between mb-1">
+          <p class="font-medium">Navigation Tabs</p>
+          <button
+            v-if="!isDefaultAndroidAutoTabs"
+            type="button"
+            class="text-xs px-2.5 py-1 rounded border border-border text-fg-muted"
+            @click="resetAndroidAutoTabs"
+          >
+            Reset Default
+          </button>
+        </div>
+        <p class="text-xs text-fg-muted mb-3">
+          Choose and reorder the top-level tabs shown in Android Auto. Android Auto displays up to 4 primary tabs.
+        </p>
+
+        <!-- Active Tabs -->
+        <div class="space-y-2 mb-3">
+          <div
+            v-for="(tab, index) in activeAndroidAutoTabs"
+            :key="tab.id"
+            class="flex items-center justify-between px-3 py-2 rounded-md bg-bg border border-border"
+          >
+            <div class="flex items-center min-w-0 pr-2">
+              <span class="text-xs font-mono text-fg-muted w-5 shrink-0">{{ index + 1 }}.</span>
+              <span class="material-symbols text-lg mr-2 text-accent shrink-0">{{ tab.icon }}</span>
+              <div class="min-w-0">
+                <p class="text-sm font-medium truncate">{{ tab.label }}</p>
+                <p class="text-xs text-fg-muted truncate">{{ tab.description }}</p>
+              </div>
+            </div>
+            <div class="flex items-center space-x-1 shrink-0">
+              <button
+                type="button"
+                class="w-8 h-8 rounded flex items-center justify-center border border-border disabled:opacity-30"
+                :disabled="index === 0"
+                aria-label="Move tab up"
+                @click="moveAndroidAutoTab(index, -1)"
+              >
+                <span class="material-symbols text-base">arrow_upward</span>
+              </button>
+              <button
+                type="button"
+                class="w-8 h-8 rounded flex items-center justify-center border border-border disabled:opacity-30"
+                :disabled="index === activeAndroidAutoTabs.length - 1"
+                aria-label="Move tab down"
+                @click="moveAndroidAutoTab(index, 1)"
+              >
+                <span class="material-symbols text-base">arrow_downward</span>
+              </button>
+              <button
+                type="button"
+                class="w-8 h-8 rounded flex items-center justify-center border border-border text-error disabled:opacity-30"
+                :disabled="activeAndroidAutoTabs.length <= 1"
+                aria-label="Remove tab"
+                @click="removeAndroidAutoTab(tab.id)"
+              >
+                <span class="material-symbols text-base">close</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Available Tabs to Add -->
+        <div v-if="availableAndroidAutoTabs.length" class="pt-1">
+          <p class="text-xs uppercase font-semibold text-fg-muted mb-2">Add Tab</p>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="tab in availableAndroidAutoTabs"
+              :key="tab.id"
+              type="button"
+              class="flex items-center px-3 py-1.5 rounded-md bg-bg border border-border text-sm"
+              @click="addAndroidAutoTab(tab.id)"
+            >
+              <span class="material-symbols text-base mr-1.5 text-fg-muted">add</span>
+              <span class="material-symbols text-base mr-1.5 text-accent">{{ tab.icon }}</span>
+              <span>{{ tab.label }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </template>
 
     <div v-show="loading" class="w-full h-full absolute top-0 left-0 flex items-center justify-center z-10">
@@ -352,8 +435,19 @@ export default {
         downloadUsingCellular: 'ALWAYS',
         streamingUsingCellular: 'ALWAYS',
         androidAutoBrowseLimitForGrouping: 100,
-        androidAutoBrowseSeriesSequenceOrder: 'ASC'
+        androidAutoBrowseSeriesSequenceOrder: 'ASC',
+        androidAutoBrowseTabs: ['continue', 'recent', 'libraries', 'downloads']
       },
+      androidAutoTabDefinitions: [
+        { id: 'continue', label: 'Continue', icon: 'play_circle', description: 'In-progress audiobooks and episodes' },
+        { id: 'recent', label: 'Recent', icon: 'schedule', description: 'Recent and custom home shelves' },
+        { id: 'libraries', label: 'Libraries', icon: 'library_books', description: 'Browse all libraries' },
+        { id: 'downloads', label: 'Downloads', icon: 'download_done', description: 'Offline downloaded audio' },
+        { id: 'series', label: 'Series', icon: 'view_column', description: 'Direct access to book series' },
+        { id: 'authors', label: 'Authors', icon: 'person', description: 'Direct access to authors' },
+        { id: 'collections', label: 'Collections', icon: 'collections_bookmark', description: 'Direct access to collections' },
+        { id: 'discover', label: 'Discover', icon: 'explore', description: 'Direct access to discovery picks' }
+      ],
       theme: 'dark',
       lockCurrentOrientation: false,
       colorThemeScope: 'user',
@@ -614,6 +708,23 @@ export default {
       const item = this.androidAutoBrowseSeriesSequenceOrderItems.find((i) => i.value === this.settings.androidAutoBrowseSeriesSequenceOrder)
       return item?.text || 'Error'
     },
+    activeAndroidAutoTabs() {
+      const ids = Array.isArray(this.settings.androidAutoBrowseTabs) && this.settings.androidAutoBrowseTabs.length
+        ? this.settings.androidAutoBrowseTabs
+        : ['continue', 'recent', 'libraries', 'downloads']
+      return ids
+        .map((id) => this.androidAutoTabDefinitions.find((t) => t.id === id))
+        .filter(Boolean)
+    },
+    availableAndroidAutoTabs() {
+      const activeSet = new Set(this.activeAndroidAutoTabs.map((t) => t.id))
+      return this.androidAutoTabDefinitions.filter((t) => !activeSet.has(t.id))
+    },
+    isDefaultAndroidAutoTabs() {
+      const defaults = ['continue', 'recent', 'libraries', 'downloads']
+      const current = this.activeAndroidAutoTabs.map((t) => t.id)
+      return current.length === defaults.length && current.every((id, i) => id === defaults[i])
+    },
     moreMenuItems() {
       if (this.moreMenuSetting === 'shakeSensitivity') return this.shakeSensitivityItems
       else if (this.moreMenuSetting === 'hapticFeedback') return this.hapticFeedbackItems
@@ -865,6 +976,32 @@ export default {
       if (val < 30) val = 30
       this.saveSettings()
     },
+    moveAndroidAutoTab(index, delta) {
+      const tabs = [...this.activeAndroidAutoTabs.map((t) => t.id)]
+      const target = index + delta
+      if (target < 0 || target >= tabs.length) return
+      const [moved] = tabs.splice(index, 1)
+      tabs.splice(target, 0, moved)
+      this.settings.androidAutoBrowseTabs = tabs
+      this.saveSettings()
+    },
+    removeAndroidAutoTab(tabId) {
+      const tabs = this.activeAndroidAutoTabs.map((t) => t.id).filter((id) => id !== tabId)
+      if (!tabs.length) return
+      this.settings.androidAutoBrowseTabs = tabs
+      this.saveSettings()
+    },
+    addAndroidAutoTab(tabId) {
+      const tabs = this.activeAndroidAutoTabs.map((t) => t.id)
+      if (tabs.includes(tabId)) return
+      tabs.push(tabId)
+      this.settings.androidAutoBrowseTabs = tabs
+      this.saveSettings()
+    },
+    resetAndroidAutoTabs() {
+      this.settings.androidAutoBrowseTabs = ['continue', 'recent', 'libraries', 'downloads']
+      this.saveSettings()
+    },
     hapticFeedbackUpdated(val) {
       this.$store.commit('globals/setHapticFeedback', val)
       this.saveSettings()
@@ -992,6 +1129,10 @@ export default {
 
       this.settings.androidAutoBrowseLimitForGrouping = deviceSettings.androidAutoBrowseLimitForGrouping
       this.settings.androidAutoBrowseSeriesSequenceOrder = deviceSettings.androidAutoBrowseSeriesSequenceOrder || 'ASC'
+      this.settings.androidAutoBrowseTabs =
+        Array.isArray(deviceSettings.androidAutoBrowseTabs) && deviceSettings.androidAutoBrowseTabs.length
+          ? [...deviceSettings.androidAutoBrowseTabs]
+          : ['continue', 'recent', 'libraries', 'downloads']
     },
     async init() {
       this.loading = true
