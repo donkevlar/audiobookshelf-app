@@ -255,12 +255,34 @@ Vue.prototype.$sanitizeSlug = (str) => {
  * @returns {boolean} - Returns true if the current version is greater than or equal
  *                      to the minimum version, false otherwise.
  */
+/**
+ * Parse the SemVer core (major.minor.patch) of a version string.
+ * Strips a leading "v", pre-release (-beta.1) and build metadata (+epub3.4)
+ * so fork versions like "2.38.0+epub3.4" compare as "2.38.0".
+ *
+ * @param {string} version
+ * @returns {number[]} [major, minor, patch]
+ */
+function parseVersionCore(version) {
+  const core = String(version || '')
+    .trim()
+    .replace(/^v/i, '')
+    .split('+')[0]
+    .split('-')[0]
+  const parts = core.split('.').slice(0, 3).map((p) => {
+    const n = parseInt(p, 10)
+    return isNaN(n) ? 0 : n
+  })
+  while (parts.length < 3) parts.push(0)
+  return parts
+}
+
 function isValidVersion(currentVersion, minVersion) {
   if (!currentVersion || !minVersion) return false
-  const currentParts = currentVersion.split('.').map(Number)
-  const minParts = minVersion.split('.').map(Number)
+  const currentParts = parseVersionCore(currentVersion)
+  const minParts = parseVersionCore(minVersion)
 
-  for (let i = 0; i < minParts.length; i++) {
+  for (let i = 0; i < 3; i++) {
     if (currentParts[i] > minParts[i]) return true
     if (currentParts[i] < minParts[i]) return false
   }

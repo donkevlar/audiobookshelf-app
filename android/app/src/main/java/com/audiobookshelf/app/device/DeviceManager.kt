@@ -129,11 +129,11 @@ object DeviceManager {
     if (serverVersion == "") return false
     if (compareVersion == "") return true
 
-    val serverVersionParts = serverVersion.split(".").map { it.toIntOrNull() ?: 0 }
-    val compareVersionParts = compareVersion.split(".").map { it.toIntOrNull() ?: 0 }
+    val serverVersionParts = parseVersionCore(serverVersion)
+    val compareVersionParts = parseVersionCore(compareVersion)
 
     // Compare major, minor, and patch components
-    for (i in 0 until maxOf(serverVersionParts.size, compareVersionParts.size)) {
+    for (i in 0 until 3) {
       val serverVersionComponent = serverVersionParts.getOrElse(i) { 0 }
       val compareVersionComponent = compareVersionParts.getOrElse(i) { 0 }
 
@@ -145,6 +145,19 @@ object DeviceManager {
     }
 
     return true // versions are equal in major, minor, and patch
+  }
+
+  /**
+   * Parses the SemVer core (major.minor.patch), ignoring a leading "v",
+   * pre-release (-beta.1) and build metadata (+epub3.4).
+   * e.g. "2.38.0+epub3.4" -> [2, 38, 0]
+   */
+  private fun parseVersionCore(version:String):List<Int> {
+    val core = version.trim().removePrefix("v").removePrefix("V")
+      .substringBefore('+').substringBefore('-')
+    val parts = core.split(".").take(3).map { it.toIntOrNull() ?: 0 }.toMutableList()
+    while (parts.size < 3) parts.add(0)
+    return parts
   }
 
   /**
